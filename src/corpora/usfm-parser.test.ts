@@ -158,3 +158,49 @@ describe('UsfmParser verse numbers (machine #375)', () => {
     expect([last.data, last.verseNum, last.verse]).toEqual(['b', 1, '1']);
   });
 });
+
+// sillsdev/machine #344 and the isVerseText check from ca8f5854: text before verse 1 is not verse text, unless the
+// chapter has a verse 0
+describe('UsfmParser verse 0 (machine #344)', () => {
+  function verseText(usfm: string): [string, boolean][] {
+    return parse(usfm)
+      .filter((s) => s.kind === 'text')
+      .map((s) => [s.data?.trim() ?? '', s.isVerseText]);
+  }
+
+  it('does not treat text before verse 1 as verse text', () => {
+    expect(verseText('\\id MAT - Test\n\\c 1\n\\p x\n\\v 1 Verse one.\n')).toEqual([
+      ['- Test', false],
+      ['x', false],
+      ['Verse one.', true],
+    ]);
+  });
+
+  it('treats the text of an explicit verse 0 as verse text', () => {
+    expect(verseText('\\id MAT - Test\n\\h\n\\mt\n\\c 1\n\\p \\v 0 Verse zero.\n\\s\n\\p \\v 1 Verse one.\n')).toEqual([
+      ['- Test', false],
+      ['Verse zero.', true],
+      ['Verse one.', true],
+    ]);
+  });
+
+  it('says whether the chapter has a verse 0', () => {
+    const usfm = '\\id MAT\n\\c 1\n\\p \\v 0 a\n\\c 2\n\\p b\n\\v 1 c\n';
+    const parser = new UsfmParser(usfm);
+    const seen: [string, boolean][] = [];
+    while (parser.processToken()) {
+      if (parser.state.token?.text != null) {
+        seen.push([parser.state.token.text.trim(), parser.state.chapterHasVerseZero]);
+      }
+    }
+    expect(seen).toEqual([
+      ['a', true],
+      ['b', false],
+      ['c', false],
+    ]);
+  });
+
+  it('does not count a verse that is not a number as verse 0', () => {
+    expect(verseText('\\id MAT\n\\c 1\n\\p \\v x a\n')).toEqual([['a', false]]);
+  });
+});

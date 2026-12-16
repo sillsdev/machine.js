@@ -46,6 +46,8 @@ export class UsfmParserState {
   public index = -1;
   public specialToken = false;
   public specialTokenCount = 0;
+  /** True if the current chapter has a verse 0, written as \v 0. */
+  public chapterHasVerseZero = false;
 
   private readonly _stack: UsfmParserElement[] = [];
 
@@ -114,6 +116,11 @@ export class UsfmParserState {
   }
 
   get isVerseText(): boolean {
+    // Anything before verse 1 is not verse text, unless the USFM specified verse 0
+    if (this.verseRef.verseNum === 0 && !this.chapterHasVerseZero) {
+      return false;
+    }
+
     // Sidebars and notes are not verse text
     if (any(this._stack, (elem) => elem.type === UsfmElementType.Sidebar || elem.type === UsfmElementType.Note)) {
       return false;
