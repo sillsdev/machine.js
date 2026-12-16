@@ -158,7 +158,7 @@ const TEXT_TYPE_MAPPINGS = new Map<string, UsfmTextType>([
   ['notetext', UsfmTextType.NoteText],
   ['other', UsfmTextType.Other],
   ['backtranslation', UsfmTextType.BackTranslation],
-  ['translationnote"', UsfmTextType.TranslationNote],
+  ['translationnote', UsfmTextType.TranslationNote],
   ['versenumber', UsfmTextType.VerseText],
   ['chapternumber', UsfmTextType.Other],
 ]);
@@ -197,15 +197,19 @@ function splitStylesheet(contents: string): [string, string][] {
       // ignore lines that do not start with a backslash
       continue;
     }
-    const parts = line.split(' ', 2);
-    entries.push([parts[0].substring(1).toLowerCase(), parts.length > 1 ? parts[1].trim() : '']);
+    // The marker is the first word; the rest of the line, which can hold several words, is the value
+    const space = line.indexOf(' ');
+    entries.push([
+      (space < 0 ? line : line.substring(0, space)).substring(1).toLowerCase(),
+      space < 0 ? '' : line.substring(space + 1).trim(),
+    ]);
   }
   return entries;
 }
 
 function parseTextProperties(marker: UsfmTag, entryText: string): void {
   entryText = entryText.toLowerCase();
-  const parts = entryText.split(' ');
+  const parts = entryText.split(/\s+/);
 
   for (const part of parts) {
     if (part.trim() === '') {
@@ -239,7 +243,7 @@ function parseTextType(marker: UsfmTag, entryText: string): void {
 }
 
 function parseAttributes(tag: UsfmTag, entryText: string): void {
-  const attributeNames = entryText.split(' ');
+  const attributeNames = entryText.split(/\s+/).filter((name) => name !== '');
   if (attributeNames.length === 0) {
     throw new Error('Attributes cannot be empty.');
   }
@@ -414,7 +418,7 @@ function parseTagEntry(tag: UsfmTag, entries: [string, string][], entryIndex: nu
         break;
       }
       case 'occursunder':
-        for (const occursUnder of entryText.split('')) {
+        for (const occursUnder of entryText.split(/\s+/).filter((marker) => marker !== '')) {
           tag.occursUnder.add(occursUnder);
         }
         break;
