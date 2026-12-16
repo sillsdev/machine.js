@@ -32,8 +32,8 @@ export class UsfmParserState {
   /**
    * While the parser calls text or optBreak, the range in the tokenized string that the text came from, or -1. With
    * whitespace preserved the text has the same length as the range and equals it character for character, except that
-   * ~ reads as a no-break space and except for the legacy figure `\fig caption|src|size|loc|copy|text|ref\fig*`, whose
-   * parts are re-ordered into attributes; check that the slice equals the text if you need the exact source. Without
+   * ~ reads as a no-break space and except for the cases listed at UsfmToken.offset (the legacy figure caption and
+   * the unclosed milestone); check that the slice equals the text if you need the exact source. Without
    * whitespace preserved the range still covers the source of the text, but the text may be changed. Indices count
    * UTF-16 code units.
    */
