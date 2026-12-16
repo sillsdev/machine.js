@@ -440,7 +440,7 @@ export class UsfmParser {
 
         if (this.handler != null) {
           // Replace ~ with nbsp
-          text = text.replace('~', '\u00A0');
+          text = text.replace(/~/g, '\u00A0');
 
           // The text is a slice of the source when it is as long as the source range. Then each part
           // below has its own range; otherwise every part gets the whole token range.
