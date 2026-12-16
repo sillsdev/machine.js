@@ -67,6 +67,44 @@ describe('UsfmTokenizer', () => {
     expect(tokens[1].text).toEqual('- Test ');
     expect(tokens[5].text).toEqual('In the beginning   God created the heaven and the earth.  ');
   });
+
+  it('tokenize line and column after newlines', async () => {
+    const usfm = '\\id MAT\n\\c 1\n\\p\n\\v 1 abc\n  def \\w g\\w*\n\n\\v 2 x';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const tokens = tokenizer.tokenize(usfm, true);
+    // A token that starts at a newline reports column 0.
+    expect(tokens.map((t) => [t.lineNumber, t.columnNumber])).toEqual([
+      [1, 1],
+      [1, 0],
+      [2, 1],
+      [2, 0],
+      [3, 1],
+      [3, 0],
+      [4, 1],
+      [4, 5],
+      [5, 7],
+      [5, 9],
+      [5, 11],
+      [5, 0],
+      [7, 1],
+      [7, 5],
+    ]);
+  });
+
+  it('tokenize a long line without newlines in linear time', async () => {
+    let usfm = '\\id GEN \\c 1 \\p ';
+    for (let v = 1; usfm.length < 2_000_000; v++) {
+      usfm += `\\v ${v.toString()} In the beginning God created \\w word\\w* the earth `;
+    }
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const start = Date.now();
+    const tokens = tokenizer.tokenize(usfm);
+    const elapsed = Date.now() - start;
+    expect(tokens.length).toBeGreaterThan(10000);
+    expect(tokens.every((t) => t.lineNumber === 1)).toBe(true);
+    // Quadratic scanning took tens of seconds here; a linear pass takes well under one.
+    expect(elapsed).toBeLessThan(10000);
+  });
 });
 
 function readUsfm(): string {
