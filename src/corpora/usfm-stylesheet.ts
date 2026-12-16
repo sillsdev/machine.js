@@ -341,15 +341,15 @@ function parseTagEntry(tag: UsfmTag, entries: [string, string][], entryIndex: nu
         break;
       }
       case 'leftmargin': {
-        const leftMargin = parseInt(entryText);
-        if (!isNaN(leftMargin) && leftMargin >= 0) {
+        const leftMargin = parseFloat(entryText);
+        if (!isNaN(leftMargin)) {
           tag.leftMargin = leftMargin;
         }
         break;
       }
       case 'rightmargin': {
-        const rightMargin = parseInt(entryText);
-        if (!isNaN(rightMargin) && rightMargin >= 0) {
+        const rightMargin = parseFloat(entryText);
+        if (!isNaN(rightMargin)) {
           tag.rightMargin = rightMargin;
         }
         break;
@@ -357,7 +357,7 @@ function parseTagEntry(tag: UsfmTag, entries: [string, string][], entryIndex: nu
       case 'firstlineindent': {
         const firstLineIndent = parseFloat(entryText);
         if (!isNaN(firstLineIndent)) {
-          tag.firstLineIndent = Math.trunc(firstLineIndent * 1000);
+          tag.firstLineIndent = firstLineIndent;
         }
         break;
       }

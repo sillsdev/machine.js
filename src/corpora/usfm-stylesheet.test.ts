@@ -29,7 +29,7 @@ class VerseTextCollector extends UsfmParserHandlerBase {
 
   override text(state: UsfmParserState, text: string): void {
     if (this.verses.length > 0 && state.isVerseText) {
-      this.verses[this.verses.length - 1] += text;
+      this.verses[this.verses.length - 1] += ' ' + text;
     }
   }
 }
@@ -314,5 +314,34 @@ describe('UsfmStylesheet', () => {
     expect(stylesheet.getTag('esb').styleType).toEqual(UsfmStyleType.Character);
     expect(stylesheet.getTag('mi2').styleType).toEqual(UsfmStyleType.Paragraph);
     expect(stylesheet.getTag('zproject').styleType).toEqual(UsfmStyleType.Paragraph);
+  });
+
+  it('reads margins and indents as fractions of an inch', async () => {
+    const path = writeSheet(
+      [
+        '\\Marker zz',
+        '\\StyleType Paragraph',
+        '\\FirstLineIndent 0.125',
+        '\\LeftMargin 0.5',
+        '\\RightMargin .25',
+        '',
+      ].join('\n'),
+    );
+    const stylesheet = await createUsfmStylesheet('usfm.sty', path);
+
+    const tag = stylesheet.getTag('zz');
+    expect(tag.firstLineIndent).toBe(0.125);
+    expect(tag.leftMargin).toBe(0.5);
+    expect(tag.rightMargin).toBe(0.25);
+  });
+
+  it('reads the margins of the bundled usfm.sty', async () => {
+    const stylesheet = await createUsfmStylesheet();
+
+    const intro = stylesheet.getTag('ip');
+    expect(intro.firstLineIndent).toBe(0.125);
+    const indented = stylesheet.getTag('mi');
+    expect(indented.leftMargin).toBe(0.25);
+    expect(indented.rightMargin).toBe(0.25);
   });
 });
