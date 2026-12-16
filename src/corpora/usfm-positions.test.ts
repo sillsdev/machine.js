@@ -17,6 +17,11 @@ const CASES = (
   }
 ).cases;
 
+// A milestone with no closing \* is read as text that starts with its marker; a space is added after the marker
+function isUnclosedMilestone(token: UsfmToken, source: string): boolean {
+  return source.startsWith('\\') && token.text!.startsWith('\\');
+}
+
 function isLegacyFigure(tokens: readonly UsfmToken[], token: UsfmToken): boolean {
   return !token.text!.includes('|') && tokens.some((t) => t.marker === 'fig' && t.offset <= token.offset);
 }
@@ -33,7 +38,7 @@ describe('UsfmTokenizer positions', () => {
         expect(token.endOffset).toBeLessThanOrEqual(usfm.length);
         const source = usfm.substring(token.offset, token.endOffset);
         if (token.type === UsfmTokenType.Text) {
-          if (preserve && source.length > 0 && !source.startsWith('\\') && !isLegacyFigure(tokens, token)) {
+          if (preserve && source.length > 0 && !isUnclosedMilestone(token, source) && !isLegacyFigure(tokens, token)) {
             expect(token.text).toEqual(source);
           }
         } else if (token.type === UsfmTokenType.Attribute) {
@@ -96,6 +101,23 @@ describe('UsfmTokenizer positions', () => {
       }
     },
   );
+
+  it('an unclosed milestone is read as text one character longer than its range', async () => {
+    const usfm = '\\p a\\ts-e\r\nb';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const tokens = tokenizer.tokenize(usfm, true);
+    const text = tokens.find((t) => t.type === UsfmTokenType.Text && t.text!.startsWith('\\ts-e'))!;
+    expect(usfm.substring(text.offset, text.endOffset)).not.toEqual(text.text);
+    expect(text.endOffset).toEqual(usfm.length);
+  });
+
+  it('text before the attributes of a milestone leaves the attributes in no token', async () => {
+    const usfm = '\\ts-s a|b\\*';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const tokens = tokenizer.tokenize(usfm, true);
+    const bar = usfm.indexOf('|');
+    expect(tokens.some((t) => t.offset <= bar && bar < t.endOffset)).toBe(false);
+  });
 
   it('parser text with no-break space and optional breaks', async () => {
     const usfm = '\\p a~b//c';
