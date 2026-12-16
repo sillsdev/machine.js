@@ -45,6 +45,9 @@ export class UsfmTokenizer {
         nextMarkerIndex = usfm.length;
       }
 
+      const tokenStart = index;
+      const tokenCountBefore = tokens.length;
+
       for (let i = previousIndex; i < index; i++) {
         if (usfm.charCodeAt(i) === 10) {
           lineNum++;
@@ -69,6 +72,7 @@ export class UsfmTokenizer {
           text = text.replace(/(\r?\n)+/g, ' ');
         }
 
+        const textBeforeAttributes = text;
         const [attributeToken, attrText] = this.handleAttributes(
           usfm,
           preserveWhitespace === UsfmPreserveWhitespaceMode.All,
@@ -79,12 +83,19 @@ export class UsfmTokenizer {
           colNum,
         );
         text = attrText;
+        // handleAttributes changes the text only when it takes the attributes that follow a '|'
+        const textEnd = text === textBeforeAttributes ? nextMarkerIndex : usfm.indexOf('|', index);
 
         if (text.length > 0) {
-          tokens.push(new UsfmToken(UsfmTokenType.Text, undefined, text, undefined, undefined, lineNum, colNum));
+          const textToken = new UsfmToken(UsfmTokenType.Text, undefined, text, undefined, undefined, lineNum, colNum);
+          textToken.offset = index;
+          textToken.endOffset = textEnd;
+          tokens.push(textToken);
         }
 
         if (attributeToken != null) {
+          attributeToken.offset = textEnd;
+          attributeToken.endOffset = nextMarkerIndex;
           tokens.push(attributeToken);
         }
 
@@ -142,6 +153,8 @@ export class UsfmTokenizer {
           if (tokens[tokens.length - 1].type === UsfmTokenType.Text) {
             tokens.pop();
           }
+          // The milestone covers its attributes and the closing \*
+          prevToken.endOffset = index;
           continue;
         }
       }
@@ -261,6 +274,12 @@ export class UsfmTokenizer {
           }
           break;
       }
+
+      // Everything this marker added covers the marker and what it read with it
+      for (let i = tokenCountBefore; i < tokens.length; i++) {
+        tokens[i].offset = tokenStart;
+        tokens[i].endOffset = index;
+      }
     }
 
     // Forces a space to be present in tokenization if immediately
@@ -296,11 +315,11 @@ export class UsfmTokenizer {
               colNum = usfm.length + 1 - Math.max(usfm.lastIndexOf('\n', index), 0);
             }
 
-            tokens.splice(
-              i,
-              0,
-              new UsfmToken(UsfmTokenType.Text, undefined, ' ', undefined, undefined, lineNum, colNum),
-            );
+            // No source of its own: an empty range where the next token starts
+            const spaceToken = new UsfmToken(UsfmTokenType.Text, undefined, ' ', undefined, undefined, lineNum, colNum);
+            spaceToken.offset = tokens[i].offset;
+            spaceToken.endOffset = tokens[i].offset;
+            tokens.splice(i, 0, spaceToken);
             i++;
           }
         }

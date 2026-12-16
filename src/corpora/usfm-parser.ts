@@ -442,8 +442,16 @@ export class UsfmParser {
           // Replace ~ with nbsp
           text = text.replace('~', '\u00A0');
 
+          // The text is a slice of the source when it is as long as the source range. Then each part
+          // below has its own range; otherwise every part gets the whole token range.
+          const verbatim = token.offset >= 0 && token.endOffset - token.offset === token.text!.length;
+          let partStart = 0;
+
           // Replace // with <optbreak/>
           for (const part of text.split(OPT_BREAK_SPLITTER)) {
+            this.state.textOffset = verbatim ? token.offset + partStart : token.offset;
+            this.state.textEndOffset = verbatim ? this.state.textOffset + part.length : token.endOffset;
+            partStart += part.length;
             if (part === '//') {
               this.handler.optBreak(this.state);
             } else {

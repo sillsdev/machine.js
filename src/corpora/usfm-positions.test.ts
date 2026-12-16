@@ -1,0 +1,157 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { describe, expect, it } from 'vitest';
+
+import { TEST_DATA_PATH } from './test-helpers';
+import { UsfmParser } from './usfm-parser';
+import { UsfmParserHandlerBase } from './usfm-parser-handler-base';
+import { UsfmElementType, UsfmParserState } from './usfm-parser-state';
+import { createUsfmStylesheet } from './usfm-stylesheet';
+import { UsfmToken, UsfmTokenType } from './usfm-token';
+import { UsfmPreserveWhitespaceMode, UsfmTokenizer } from './usfm-tokenizer';
+
+// The cases are in test-data/usfm/positions-cases.json, a file shared unchanged with machine and machine.py.
+const CASES = (
+  JSON.parse(readFileSync(join(TEST_DATA_PATH, 'usfm', 'positions-cases.json'), 'utf8')) as {
+    cases: { id: string; usfm: string; tokens?: [number, number][]; textPieces?: [number, number][] }[];
+  }
+).cases;
+
+function isLegacyFigure(tokens: readonly UsfmToken[], token: UsfmToken): boolean {
+  return !token.text!.includes('|') && tokens.some((t) => t.marker === 'fig' && t.offset <= token.offset);
+}
+
+describe('UsfmTokenizer positions', () => {
+  it.each(CASES.map((c) => [c.id, c.usfm]))('tokens point at their source: %s', async (_id, usfm) => {
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    for (const preserve of [true, false]) {
+      const tokens = tokenizer.tokenize(usfm, preserve);
+      let previousEnd = 0;
+      for (const token of tokens) {
+        expect(token.offset).toBeGreaterThanOrEqual(previousEnd);
+        expect(token.endOffset).toBeGreaterThanOrEqual(token.offset);
+        expect(token.endOffset).toBeLessThanOrEqual(usfm.length);
+        const source = usfm.substring(token.offset, token.endOffset);
+        if (token.type === UsfmTokenType.Text) {
+          if (preserve && source.length > 0 && !source.startsWith('\\') && !isLegacyFigure(tokens, token)) {
+            expect(token.text).toEqual(source);
+          }
+        } else if (token.type === UsfmTokenType.Attribute) {
+          expect(source.startsWith('|')).toBe(true);
+        } else {
+          expect(source.startsWith('\\')).toBe(true);
+        }
+        previousEnd = token.endOffset;
+      }
+
+      if (preserve) {
+        // Every character of the source belongs to exactly one token
+        let covered = 0;
+        for (const token of tokens) {
+          expect(token.offset).toEqual(covered);
+          covered = token.endOffset;
+        }
+        expect(covered).toEqual(usfm.length);
+      }
+    }
+  });
+
+  it.each(CASES.map((c) => [c.id, c.usfm]))('parser text points at its source: %s', async (_id, usfm) => {
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, await createUsfmStylesheet(), undefined, true).processTokens();
+    expect(handler.problems).toEqual([]);
+  });
+
+  it.each(CASES.filter((c) => c.tokens != null).map((c) => [c.id, c]))(
+    'positions match the shared ranges: %s',
+    async (_id, c) => {
+      const stylesheet = await createUsfmStylesheet();
+      const tokens = new UsfmTokenizer(stylesheet).tokenize(c.usfm, true);
+      expect(tokens.map((t) => [t.offset, t.endOffset])).toEqual(c.tokens);
+      const handler = new RecordingHandler(c.usfm);
+      new UsfmParser(c.usfm, handler, stylesheet, undefined, true).processTokens();
+      expect(handler.pieces.map((p) => [p[1], p[2]])).toEqual(c.textPieces);
+    },
+  );
+
+  it.each(CASES.map((c) => [c.id, c.usfm]))(
+    'cut at a marker gives the same text and positions: %s',
+    async (_id, usfm) => {
+      const stylesheet = await createUsfmStylesheet();
+      const parse = (text: string): RecordingHandler => {
+        const handler = new RecordingHandler(text);
+        new UsfmParser(text, handler, stylesheet, undefined, true).processTokens();
+        return handler;
+      };
+      const whole = parse(usfm);
+      for (const cut of whole.cuts) {
+        const before = parse(usfm.substring(0, cut));
+        const after = parse(usfm.substring(cut));
+        // The caller adds the offset of the cut to what the parser reports for the part it was given
+        const joined = [
+          ...before.pieces,
+          ...after.pieces.map((p): [string, number, number] => [p[0], p[1] + cut, p[2] + cut]),
+        ];
+        expect(joined, `cut at ${cut.toString()}`).toEqual(whole.pieces);
+      }
+    },
+  );
+
+  it('parser text with no-break space and optional breaks', async () => {
+    const usfm = '\\p a~b//c';
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, await createUsfmStylesheet(), undefined, true).processTokens();
+    expect(handler.pieces).toEqual([
+      [' a\u00A0b', 2, 6],
+      ['//', 6, 8],
+      ['c', 8, 9],
+    ]);
+  });
+
+  it('text without preserved whitespace keeps its source range', async () => {
+    const usfm = '\\p one   two\r\n  three';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const tokens = tokenizer.tokenize(usfm, UsfmPreserveWhitespaceMode.None);
+    expect(tokens[1].text).toEqual('one two three');
+    expect([tokens[1].offset, tokens[1].endOffset]).toEqual([3, usfm.length]);
+  });
+});
+
+class RecordingHandler extends UsfmParserHandlerBase {
+  readonly pieces: [string, number, number][] = [];
+  readonly problems: string[] = [];
+  readonly cuts: number[] = [];
+
+  constructor(private readonly usfm: string) {
+    super();
+  }
+
+  override gotMarker(state: UsfmParserState): void {
+    // A paragraph, chapter or book marker with no note or character style open
+    const type = state.token?.type;
+    if (
+      (type === UsfmTokenType.Paragraph || type === UsfmTokenType.Chapter || type === UsfmTokenType.Book) &&
+      !state.stack.some((e) => e.type === UsfmElementType.Note || e.type === UsfmElementType.Char)
+    ) {
+      this.cuts.push(state.token!.offset);
+    }
+  }
+
+  override text(state: UsfmParserState, text: string): void {
+    this.pieces.push([text, state.textOffset, state.textEndOffset]);
+    const source = state.textOffset >= 0 ? this.usfm.substring(state.textOffset, state.textEndOffset) : undefined;
+    const legacyFigure = state.charTag?.marker === 'fig';
+    if (source == null || (source.replace(/~/g, ' ') !== text && !legacyFigure)) {
+      this.problems.push(
+        `text '${text}' at ${state.textOffset.toString()}-${state.textEndOffset.toString()} is '${source ?? ''}'`,
+      );
+    }
+  }
+
+  override optBreak(state: UsfmParserState): void {
+    this.pieces.push(['//', state.textOffset, state.textEndOffset]);
+    if (this.usfm.substring(state.textOffset, state.textEndOffset) !== '//') {
+      this.problems.push(`optbreak at ${state.textOffset.toString()}-${state.textEndOffset.toString()}`);
+    }
+  }
+}
