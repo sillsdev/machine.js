@@ -232,3 +232,18 @@ describe('UsfmParser book id (machine #407)', () => {
     expect(startBook('\\id X\n')).toEqual([{ code: 'X', book: '' }]);
   });
 });
+
+// Not a port: VerseRef.verseNum of @sillsdev/scripture leaves the verse string as it was, while C# and Python clear it
+describe('UsfmParser verse reset', () => {
+  it('drops an earlier verse range when a chapter starts', () => {
+    const seen = parse('\\id DAN\\c 3\\p\\v 1-33 a\\c 4\\p b');
+    const chapter = seen.find((s) => s.kind === 'chapter' && s.data === '4')!;
+    expect([chapter.book, chapter.chapter, chapter.verseNum, chapter.verse]).toEqual(['DAN', 4, 0, '0']);
+    expect(seen[seen.length - 1].verse).toEqual('0');
+  });
+
+  it('drops an earlier verse range when a book starts', () => {
+    const seen = parse('\\id DAN\\c 3\\p\\v 1-33 a\\id MAT\\p b');
+    expect(seen[seen.length - 1].verse).toEqual('0');
+  });
+});

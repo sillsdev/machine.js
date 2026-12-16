@@ -268,7 +268,7 @@ export class UsfmParser {
           verseRef.book = code;
         }
         verseRef.chapter = '1';
-        verseRef.verseNum = 0;
+        verseRef.verse = '0';
         this.state.verseOffset = 0;
 
         // Book start.
@@ -313,7 +313,7 @@ export class UsfmParser {
 
         const verseRef = this.state.verseRef;
         verseRef.chapter = token.data!;
-        verseRef.verseNum = 0;
+        verseRef.verse = '0';
         this.state.chapterHasVerseZero = false;
         // Verse offset is not zeroed for chapter 1, as it is part of intro
         if (verseRef.chapterNum !== 1) {
