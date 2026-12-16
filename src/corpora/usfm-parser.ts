@@ -311,6 +311,7 @@ export class UsfmParser {
         const verseRef = this.state.verseRef;
         verseRef.chapter = token.data!;
         verseRef.verseNum = 0;
+        this.state.chapterHasVerseZero = false;
         // Verse offset is not zeroed for chapter 1, as it is part of intro
         if (verseRef.chapterNum !== 1) {
           this.state.verseOffset = 0;
@@ -347,7 +348,10 @@ export class UsfmParser {
         const verseRef = this.state.verseRef;
         const prevVerseNum = verseRef.verseNum;
         setVerse(verseRef, token.data!);
-        if (verseRef.verseNum === -1 && prevVerseNum >= 0) {
+        if (verseRef.verseNum === 0) {
+          // This token is \v 0
+          this.state.chapterHasVerseZero = true;
+        } else if (verseRef.verseNum === -1 && prevVerseNum >= 0) {
           // Ignore a verse number that is missing or invalid, so the text stays in the verse before it. The verse
           // number is set again as text because the verse string would otherwise keep the invalid number.
           verseRef.verse = prevVerseNum.toString();
