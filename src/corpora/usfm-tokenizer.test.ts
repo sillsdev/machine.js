@@ -68,6 +68,14 @@ describe('UsfmTokenizer', () => {
     expect(tokens[5].text).toEqual('In the beginning   God created the heaven and the earth.  ');
   });
 
+  it('does not treat a byte order mark as white space', async () => {
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    // The byte order mark does not end a marker, and two of them in text are not collapsed like spaces
+    expect(tokenizer.tokenize('\\p\uFEFFx')[0].marker).toEqual('p\uFEFFx');
+    const tokens = tokenizer.tokenize('\\p a\uFEFF\uFEFFb c');
+    expect(tokens[1].text).toEqual('a\uFEFF\uFEFFb c');
+  });
+
   it('tokenize line and column after newlines', async () => {
     const usfm = '\\id MAT\n\\c 1\n\\p\n\\v 1 abc\n  def \\w g\\w*\n\n\\v 2 x';
     const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
