@@ -257,7 +257,10 @@ export class UsfmParser {
         this.state.push(new UsfmParserElement(UsfmElementType.Book, token.marker));
 
         // Code is always upper case
-        const code = token.data!.toUpperCase();
+        let code = token.data!.toUpperCase();
+        if (code.length > 3) {
+          code = code.substring(0, 3);
+        }
 
         // Update verse ref. Leave book alone if not empty to prevent parsing errors on books with bad id lines.
         const verseRef = this.state.verseRef;
