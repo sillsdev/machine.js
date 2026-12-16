@@ -204,3 +204,31 @@ describe('UsfmParser verse 0 (machine #344)', () => {
     expect(verseText('\\id MAT\n\\c 1\n\\p \\v x a\n')).toEqual([['a', false]]);
   });
 });
+
+// sillsdev/machine #407: an invalid book id. The parser keeps three characters of the id.
+describe('UsfmParser book id (machine #407)', () => {
+  function startBook(usfm: string): { code: string; book: string }[] {
+    const books: { code: string; book: string }[] = [];
+    const handler = new (class extends UsfmParserHandlerBase {
+      override startBook(state: UsfmParserState, _marker: string, code: string): void {
+        books.push({ code, book: state.verseRef.book });
+      }
+    })();
+    new UsfmParser(usfm, handler).processTokens();
+    return books;
+  }
+
+  it('keeps three characters of a book id that is too long', () => {
+    expect(startBook('\\id MATTHEW\n\\c 1\n')).toEqual([{ code: 'MAT', book: 'MAT' }]);
+    expect(startBook('\\id TOOLONG\n')).toEqual([{ code: 'TOO', book: '' }]);
+  });
+
+  it('upper cases the book id', () => {
+    expect(startBook('\\id Matt - Test\n')).toEqual([{ code: 'MAT', book: 'MAT' }]);
+  });
+
+  it('leaves a book id of three characters or fewer alone', () => {
+    expect(startBook('\\id GEN\n')).toEqual([{ code: 'GEN', book: 'GEN' }]);
+    expect(startBook('\\id X\n')).toEqual([{ code: 'X', book: '' }]);
+  });
+});
