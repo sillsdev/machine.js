@@ -38,15 +38,22 @@ export class UsfmTokenizer {
     let index = 0; // Current position
     let lineNum = startLineNumber; // Current line number
     let previousIndex = 0;
+    let lastNewlineIndex = -1; // Index of the last '\n' before previousIndex, or -1
     while (index < usfm.length) {
       let nextMarkerIndex = index < usfm.length - 1 ? usfm.indexOf('\\', index + 1) : -1;
       if (nextMarkerIndex === -1) {
         nextMarkerIndex = usfm.length;
       }
 
-      lineNum += countNewlines(usfm.substring(previousIndex, index));
+      for (let i = previousIndex; i < index; i++) {
+        if (usfm.charCodeAt(i) === 10) {
+          lineNum++;
+          lastNewlineIndex = i;
+        }
+      }
 
-      let colNum = index - usfm.lastIndexOf('\n', index);
+      // Same as index - usfm.lastIndexOf('\n', index), without rescanning from index on every token
+      let colNum = index - (usfm.charCodeAt(index) === 10 ? index : lastNewlineIndex);
       if (lineNum === startLineNumber) {
         colNum += startColumnNumber - 1;
       }
@@ -471,10 +478,6 @@ export class UsfmTokenizer {
 }
 
 const ZERO_WIDTH_SPACE = '\u200B';
-
-function countNewlines(text: string): number {
-  return text.split('\n').length - 1;
-}
 
 function getNextWord(usfm: string, index: number, preserveWhitespace: boolean): [number, string] {
   // Skip over leading spaces
