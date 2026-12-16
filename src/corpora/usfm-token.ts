@@ -116,10 +116,10 @@ export class UsfmToken {
 
     this._defaultAttributeName = defaultAttributeName;
     this._attributes = [];
-    let i = 0;
     for (const attrMatch of full.matchAll(ATTRIBUTE_REGEX)) {
-      this._attributes.push(new UsfmAttribute(attrMatch[1], attrMatch[2], i));
-      i++;
+      // The offset is the position of the value in the attribute text
+      const offset = match.index + attrMatch.index + attrMatch[0].indexOf('"') + 1;
+      this._attributes.push(new UsfmAttribute(attrMatch[1], attrMatch[2], offset));
     }
     return text;
   }
