@@ -1,4 +1,4 @@
-import { Canon, ScrVers } from '@sillsdev/scripture';
+import { Canon, ScrVers, VerseRef } from '@sillsdev/scripture';
 
 import { all, any } from '../iterable-utils';
 import { UsfmParserHandler } from './usfm-parser-handler';
@@ -9,6 +9,7 @@ import { UsfmToken, UsfmTokenType } from './usfm-token';
 import { UsfmTokenizer } from './usfm-tokenizer';
 
 const OPT_BREAK_SPLITTER = /(\/\/)/;
+const DECIMAL_DIGIT = /^\p{Nd}$/u;
 
 export async function parseUsfm(
   usfm: string,
@@ -22,6 +23,53 @@ export async function parseUsfm(
   }
   const parser = new UsfmParser(usfm, handler, stylesheet, versification, preserveWhitespace);
   parser.processTokens();
+}
+
+/**
+ * Sets the verse like VerseRef.verse does, and also reads the number from digits of any script, such as the Devanagari
+ * verse number १. The verse string stays as written.
+ */
+function setVerse(verseRef: VerseRef, verse: string): void {
+  verseRef.verse = verse;
+  if (verseRef.verseNum !== -1) {
+    return;
+  }
+  const verseNum = leadingVerseNumber(verse);
+  if (verseNum !== -1) {
+    verseRef.verseNum = verseNum;
+  }
+}
+
+// The value of the number the text starts with, or -1 if it does not start with a decimal digit or is over 999.
+function leadingVerseNumber(text: string): number {
+  let value = 0;
+  let any = false;
+  for (const ch of text) {
+    const digit = decimalDigitValue(ch);
+    if (digit === -1) {
+      break;
+    }
+    any = true;
+    value = value * 10 + digit;
+    if (value > 999) {
+      return -1;
+    }
+  }
+  return any ? value : -1;
+}
+
+// 0 to 9 for a character in the Unicode category Nd, otherwise -1. Each run of decimal digits is made of blocks of ten
+// that start at the zero.
+function decimalDigitValue(ch: string): number {
+  if (!DECIMAL_DIGIT.test(ch)) {
+    return -1;
+  }
+  const codePoint = ch.codePointAt(0)!;
+  let zero = codePoint;
+  while (zero > 0 && DECIMAL_DIGIT.test(String.fromCodePoint(zero - 1))) {
+    zero--;
+  }
+  return (codePoint - zero) % 10;
 }
 
 export class UsfmParser {
@@ -297,7 +345,13 @@ export class UsfmParser {
         }
 
         const verseRef = this.state.verseRef;
-        verseRef.verse = token.data!;
+        const prevVerseNum = verseRef.verseNum;
+        setVerse(verseRef, token.data!);
+        if (verseRef.verseNum === -1 && prevVerseNum >= 0) {
+          // Ignore a verse number that is missing or invalid, so the text stays in the verse before it. The verse
+          // number is set again as text because the verse string would otherwise keep the invalid number.
+          verseRef.verse = prevVerseNum.toString();
+        }
         this.state.verseOffset = 0;
 
         this.handler?.verse(this.state, token.data!, token.marker!, altVerse, pubVerse);

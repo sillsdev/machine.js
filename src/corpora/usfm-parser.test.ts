@@ -29,3 +29,132 @@ describe('UsfmParser', () => {
     expect(handler.texts.join('')).toEqual('a\u00A0b\u00A0c\u00A0d');
   });
 });
+
+// What the parser state says where the handler is called. The tests in this file port the parser parts of sillsdev/machine
+// tests (UsfmMemoryTextTests); the C# text classes have no counterpart here, so they check the parser state directly.
+interface Seen {
+  kind: string;
+  data?: string;
+  book: string;
+  chapter: number;
+  verseNum: number;
+  verse: string;
+  isVerseText: boolean;
+}
+
+class StateRecorder extends UsfmParserHandlerBase {
+  readonly seen: Seen[] = [];
+
+  override startBook(state: UsfmParserState, _marker: string, code: string): void {
+    this.record(state, 'book', code);
+  }
+
+  override chapter(state: UsfmParserState, number: string): void {
+    this.record(state, 'chapter', number);
+  }
+
+  override verse(state: UsfmParserState, number: string): void {
+    this.record(state, 'verse', number);
+  }
+
+  override text(state: UsfmParserState, text: string): void {
+    this.record(state, 'text', text);
+  }
+
+  private record(state: UsfmParserState, kind: string, data: string): void {
+    const verseRef = state.verseRef;
+    this.seen.push({
+      kind,
+      data,
+      book: verseRef.book,
+      chapter: verseRef.chapterNum,
+      verseNum: verseRef.verseNum,
+      verse: verseRef.verse,
+      isVerseText: state.isVerseText,
+    });
+  }
+}
+
+function parse(usfm: string): Seen[] {
+  const handler = new StateRecorder();
+  new UsfmParser(usfm, handler).processTokens();
+  return handler.seen;
+}
+
+function verses(usfm: string): [string, number, string][] {
+  return parse(usfm)
+    .filter((s) => s.kind === 'verse')
+    .map((s) => [s.data ?? '', s.verseNum, s.verse]);
+}
+
+// sillsdev/machine #375: missing or invalid verse numbers
+describe('UsfmParser verse numbers (machine #375)', () => {
+  it('reads non-Latin digits as the verse number', () => {
+    expect(verses('\\id MAT - Test\n\\c 1\n\\p\n\\v १ Verse 1\n\\v 3,৪ Verses 3 and 4\n\\p\n')).toEqual([
+      ['१', 1, '१'],
+      ['3,৪', 3, '3,৪'],
+    ]);
+  });
+
+  it('keeps the verse number at 0 for a verse marker without a number', () => {
+    const seen = parse('\\id MAT - Test\n\\c 1\n\\p\n\\v\n\\b\n');
+    expect(seen.filter((s) => s.kind === 'verse').map((s) => [s.verseNum, s.verse])).toEqual([[0, '0']]);
+  });
+
+  it('keeps the verse number at 0 for repeated verse markers without a number', () => {
+    expect(verses('\\id MAT - Test\n\\c 1\n\\p\n\\v\n\\p\n\\v\n\\p\n\\v\n\\p\n').map((v) => [v[1], v[2]])).toEqual([
+      [0, '0'],
+      [0, '0'],
+      [0, '0'],
+    ]);
+  });
+
+  it('keeps the verse number at 0 for a verse marker followed by a marker', () => {
+    expect(verses('\\id MAT - Test\n\\c 1\n\\s heading text\n\\v  \\vn 1 verse text\n').map((v) => v[1])).toEqual([0]);
+  });
+
+  it('keeps the previous verse for a verse marker without a number in the middle of a verse', () => {
+    expect(
+      verses('\\id MAT - Test\n\\c 1\n\\p\n\\v 1 verse 1 text\n\\v\n\\v 2 verse 2 text\n').map((v) => [v[1], v[2]]),
+    ).toEqual([
+      [1, '1'],
+      [1, '1'],
+      [2, '2'],
+    ]);
+  });
+
+  it('ignores verse numbers that are not numbers', () => {
+    const seen = parse(
+      '\\id MAT - Test\n\\c 1\n\\p\n\\v BK1 text goes here\n\\v BK 2 text goes here\n\\v BK 3 text goes here\n',
+    );
+    expect(seen.filter((s) => s.kind === 'verse').map((s) => [s.data, s.verseNum, s.verse])).toEqual([
+      ['BK1', 0, '0'],
+      ['BK', 0, '0'],
+      ['BK', 0, '0'],
+    ]);
+    expect(
+      seen
+        .filter((s) => s.kind === 'text')
+        .slice(1)
+        .map((s) => s.data?.trim()),
+    ).toEqual(['text goes here', '2 text goes here', '3 text goes here']);
+  });
+
+  it('keeps the number of a verse range that is not finished', () => {
+    expect(verses('\\id MAT - Test\n\\c 1\n\\s heading text\n\\p\n\\q1\n\\v 1,\n\\q1 verse 1 text\n')).toEqual([
+      ['1,', 1, '1,'],
+    ]);
+  });
+
+  it('does not throw for a verse marker without a number before any verse', () => {
+    expect(() => parse('\\id GEN\\c 1\\p\\v x b')).not.toThrow();
+    expect(() => parse('\\v')).not.toThrow();
+    expect(() => parse('\\p\\v 1-1 x')).not.toThrow();
+  });
+
+  it('keeps verse 1 when a later verse marker has an invalid number', () => {
+    const seen = parse('\\id GEN\\c 1\\p\\v 1 a\\v x b');
+    const last = seen.filter((s) => s.kind === 'text').pop()!;
+    expect([last.data, last.verseNum, last.verse]).toEqual(['b', 1, '1']);
+  });
+});
