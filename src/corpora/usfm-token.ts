@@ -19,6 +19,16 @@ const ATTRIBUTE_REGEX = /([-\w]+)\s*=\s*"(.+?)"\s*/g;
 const ATTRIBUTES_REGEX = new RegExp('(?<full>(' + ATTRIBUTE_REGEX.source + ')+)|(?<default>[^\\=|]*)');
 
 export class UsfmToken {
+  /**
+   * The index in the tokenized string where the source of this token starts, or -1 if unknown. Indices count UTF-16
+   * code units. A marker token covers the marker and the data and white space the tokenizer reads with it; a
+   * milestone covers its attributes and closing `\*`. A token the tokenizer adds that has no source of its own has
+   * offset equal to endOffset.
+   */
+  offset = -1;
+  /** The index just after the source of this token, or -1 if unknown. */
+  endOffset = -1;
+
   private _attributes?: UsfmAttribute[];
   private _defaultAttributeName?: string;
 
