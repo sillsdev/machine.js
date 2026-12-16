@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { UsfmParser } from './usfm-parser';
+import { parseUsfm, UsfmParser } from './usfm-parser';
 import { UsfmParserHandlerBase } from './usfm-parser-handler-base';
 import { UsfmParserState } from './usfm-parser-state';
 
@@ -245,5 +245,40 @@ describe('UsfmParser verse reset', () => {
   it('drops an earlier verse range when a book starts', () => {
     const seen = parse('\\id DAN\\c 3\\p\\v 1-33 a\\id MAT\\p b');
     expect(seen[seen.length - 1].verse).toEqual('0');
+  });
+});
+
+// sillsdev/machine #666: the Paratext setting AllowInvisibleChars keeps ~ as it is
+describe('UsfmParser allowInvisibleChars (machine #666)', () => {
+  function texts(usfm: string, allowInvisibleChars?: boolean): string[] {
+    const found: string[] = [];
+    const handler = new (class extends UsfmParserHandlerBase {
+      override text(_state: UsfmParserState, text: string): void {
+        found.push(text);
+      }
+    })();
+    new UsfmParser(usfm, handler, 'usfm.sty', undefined, false, allowInvisibleChars).processTokens();
+    return found;
+  }
+
+  it('replaces ~ with a no-break space by default', () => {
+    expect(texts('\\id MAT\n\\c 1\n\\p\n\\v 1 a~b\n')).toEqual(['a\u00A0b']);
+    expect(texts('\\id MAT\n\\c 1\n\\p\n\\v 1 a~b\n', false)).toEqual(['a\u00A0b']);
+  });
+
+  it('keeps ~ when invisible characters are allowed', () => {
+    expect(texts('\\id MAT\n\\c 1\n\\p\n\\v 1 a~b\n', true)).toEqual(['a~b']);
+  });
+
+  it('is passed on by parseUsfm', async () => {
+    const found: string[] = [];
+    const handler = new (class extends UsfmParserHandlerBase {
+      override text(_state: UsfmParserState, text: string): void {
+        found.push(text);
+      }
+    })();
+    await parseUsfm('\\p a~b', handler, 'usfm.sty', undefined, false, true);
+    await parseUsfm('\\p a~b', handler);
+    expect(found).toEqual(['a~b', 'a\u00A0b']);
   });
 });

@@ -17,11 +17,12 @@ export async function parseUsfm(
   stylesheet: string | UsfmStylesheet = 'usfm.sty',
   versification?: ScrVers,
   preserveWhitespace = false,
+  allowInvisibleChars = false,
 ): Promise<void> {
   if (typeof stylesheet === 'string') {
     stylesheet = await createUsfmStylesheet(stylesheet);
   }
-  const parser = new UsfmParser(usfm, handler, stylesheet, versification, preserveWhitespace);
+  const parser = new UsfmParser(usfm, handler, stylesheet, versification, preserveWhitespace, allowInvisibleChars);
   parser.processTokens();
 }
 
@@ -83,6 +84,8 @@ export class UsfmParser {
     stylesheet: string | UsfmStylesheet = 'usfm.sty',
     versification?: ScrVers,
     public readonly tokensPreserveWhitespace = false,
+    /** True if ~ is text like any other character, instead of a no-break space. */
+    public readonly allowInvisibleChars = false,
   ) {
     if (typeof stylesheet === 'string') {
       this.stylesheet = new UsfmStylesheet(stylesheet);
@@ -500,8 +503,10 @@ export class UsfmParser {
         }
 
         if (this.handler != null) {
-          // Replace ~ with nbsp
-          text = text.replace(/~/g, '\u00A0');
+          // Replace ~ with nbsp, if the project does not allow invisible characters
+          if (!this.allowInvisibleChars) {
+            text = text.replace(/~/g, '\u00A0');
+          }
 
           // The text is a slice of the source only when whitespace is preserved and it is as long as the source range.
           // Then each part below has its own range; otherwise every part gets the whole token range.
