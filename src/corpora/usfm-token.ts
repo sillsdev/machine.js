@@ -23,7 +23,9 @@ export class UsfmToken {
    * The index in the tokenized string where the source of this token starts, or -1 if unknown. Indices count UTF-16
    * code units. A marker token covers the marker and the data and white space the tokenizer reads with it; a
    * milestone covers its attributes and closing `\*`. A token the tokenizer adds that has no source of its own has
-   * offset equal to endOffset.
+   * offset equal to endOffset. The text of a token equals the slice of the source it covers, except that ~ reads as a
+   * no-break space and except for the legacy figure `\fig caption|src|size|loc|copy|text|ref\fig*`, whose parts are
+   * re-ordered into attributes; check that the slice equals the text if you need the exact source.
    */
   offset = -1;
   /** The index just after the source of this token, or -1 if unknown. */
