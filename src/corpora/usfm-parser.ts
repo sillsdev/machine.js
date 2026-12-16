@@ -458,7 +458,6 @@ export class UsfmParser {
             } else {
               this.handler.text(this.state, part);
             }
-            this.state.columnNumber += part.length;
           }
         }
         break;
