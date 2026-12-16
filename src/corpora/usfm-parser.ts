@@ -392,9 +392,9 @@ export class UsfmParser {
             const categoryValueToken = this.state.tokens[this.state.index + 2];
             const categoryEndToken = this.state.tokens[this.state.index + 3];
             if (
-              categoryToken.marker === 'esbc' &&
+              categoryToken.marker === 'cat' &&
               categoryValueToken.text != null &&
-              categoryEndToken.marker === 'esbc*'
+              categoryEndToken.marker === 'cat*'
             ) {
               category = categoryValueToken.text.trim();
               this.state.specialTokenCount += 3;
