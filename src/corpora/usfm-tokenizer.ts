@@ -522,8 +522,9 @@ function getNextWord(usfm: string, index: number, preserveWhitespace: boolean): 
 }
 
 function isNonsemanticWhitespace(c: string): boolean {
-  // Checks if is whitespace, but not U+3000 (IDEOGRAPHIC SPACE).
-  return (c !== '\u3000' && c.trim() === '') || c === ZERO_WIDTH_SPACE;
+  // Checks if is whitespace, but not U+3000 (IDEOGRAPHIC SPACE). String.trim also treats U+FEFF (byte order mark) as
+  // white space; the other readers do not.
+  return (c !== '\u3000' && c !== '\uFEFF' && c.trim() === '') || c === ZERO_WIDTH_SPACE;
 }
 
 function regularizeSpaces(str: string): string {

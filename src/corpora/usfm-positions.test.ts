@@ -130,6 +130,20 @@ describe('UsfmTokenizer positions', () => {
     expect(tokens.some((t) => t.offset <= bar && bar < t.endOffset)).toBe(false);
   });
 
+  it('state column number stays at the start of the token while text is handed over', async () => {
+    const columns: number[] = [];
+    class ColumnHandler extends UsfmParserHandlerBase {
+      override text(state: UsfmParserState): void {
+        columns.push(state.columnNumber);
+      }
+      override optBreak(state: UsfmParserState): void {
+        columns.push(state.columnNumber);
+      }
+    }
+    new UsfmParser('\\p one//two//three', new ColumnHandler(), await createUsfmStylesheet()).processTokens();
+    expect(columns).toEqual([4, 4, 4, 4, 4]);
+  });
+
   it('parser text with no-break space and optional breaks', async () => {
     const usfm = '\\p a~b//c';
     const handler = new RecordingHandler(usfm);
