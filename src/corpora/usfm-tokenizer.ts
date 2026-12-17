@@ -316,8 +316,8 @@ export class UsfmTokenizer {
           // Strip space from end of string before CR/LF
           if (usfm.length > 0) {
             if (
-              (usfm.endsWith(' ') && prevToken != null && prevToken.toUsfm().trim() !== '') ||
-              !tokensHaveWhitespace
+              usfm.endsWith(' ') &&
+              ((prevToken != null && prevToken.toUsfm().trim() !== '') || !tokensHaveWhitespace)
             ) {
               usfm = usfm.substring(0, usfm.length - 1);
             }
@@ -333,8 +333,8 @@ export class UsfmTokenizer {
           // Add newline if after anything other than [ or (
           if (usfm.length > 0 && !usfm.endsWith('[') && !usfm.endsWith('(')) {
             if (
-              (usfm.endsWith(' ') && prevToken != null && prevToken.toUsfm().trim() !== '') ||
-              !tokensHaveWhitespace
+              usfm.endsWith(' ') &&
+              ((prevToken != null && prevToken.toUsfm().trim() !== '') || !tokensHaveWhitespace)
             ) {
               usfm = usfm.substring(0, usfm.length - 1);
             }
