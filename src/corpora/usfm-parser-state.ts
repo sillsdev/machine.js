@@ -116,8 +116,9 @@ export class UsfmParserState {
   }
 
   get isVerseText(): boolean {
-    // Anything before verse 1 is not verse text, unless the USFM specified verse 0
-    if (this.verseRef.verseNum === 0 && !this.chapterHasVerseZero) {
+    // Anything before verse 1 is not verse text, unless the USFM specified verse 0. Before any chapter or book
+    // there is no verse 0 (the C# reader starts at verse -1), so a fragment such as `\p x` is verse text.
+    if (this.verseRef.chapterNum >= 1 && this.verseRef.verseNum === 0 && !this.chapterHasVerseZero) {
       return false;
     }
 

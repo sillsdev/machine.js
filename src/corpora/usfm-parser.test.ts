@@ -176,6 +176,11 @@ describe('UsfmParser verse 0 (machine #344)', () => {
     ]);
   });
 
+  it('treats text before any chapter as verse text, as the C# reader does', () => {
+    expect(verseText('\\p x')).toEqual([['x', true]]);
+    expect(verseText('\\id GEN\\p x')).toEqual([['x', false]]);
+  });
+
   it('treats the text of an explicit verse 0 as verse text', () => {
     expect(verseText('\\id MAT - Test\n\\h\n\\mt\n\\c 1\n\\p \\v 0 Verse zero.\n\\s\n\\p \\v 1 Verse one.\n')).toEqual([
       ['- Test', false],
