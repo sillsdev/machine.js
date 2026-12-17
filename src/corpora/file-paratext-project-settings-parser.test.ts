@@ -4,6 +4,7 @@ import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { FileParatextProjectSettingsParser } from './file-paratext-project-settings-parser';
+import { UsfmStyleType } from './usfm-tag';
 
 const SETTINGS = `<ScriptureText>
   <StyleSheet>usfm.sty</StyleSheet>
@@ -65,5 +66,40 @@ describe('FileParatextProjectSettingsParser', () => {
     expect(settings.biblicalTermsProjectName).toEqual('');
     expect(settings.biblicalTermsFileName).toEqual('BiblicalTerms.xml');
     expect(settings.languageCode).toBeUndefined();
+  });
+
+  describe('stylesheets', () => {
+    const SHEET = (marker: string): string =>
+      `\\Marker ${marker}\n\\Name ${marker} - test\n\\StyleType Character\n\\TextType Other\n`;
+
+    it('uses the usfm.sty in the project folder', async () => {
+      writeFileSync(join(projectDir, 'Settings.xml'), SETTINGS);
+      writeFileSync(join(projectDir, 'usfm.sty'), SHEET('zown'));
+
+      const settings = await new FileParatextProjectSettingsParser(projectDir).parse();
+
+      expect(settings.stylesheet.getTag('zown').styleType).toEqual(UsfmStyleType.Character);
+    });
+
+    it('layers the custom.sty in the project folder over the bundled sheet', async () => {
+      writeFileSync(join(projectDir, 'Settings.xml'), SETTINGS);
+      writeFileSync(join(projectDir, 'custom.sty'), SHEET('zcustom'));
+
+      const settings = await new FileParatextProjectSettingsParser(projectDir).parse();
+
+      expect(settings.stylesheet.getTag('zcustom').styleType).toEqual(UsfmStyleType.Character);
+      expect(settings.stylesheet.getTag('p').styleType).toEqual(UsfmStyleType.Paragraph);
+    });
+
+    it('finds the stylesheets whatever the case of their file names', async () => {
+      writeFileSync(join(projectDir, 'Settings.xml'), SETTINGS);
+      writeFileSync(join(projectDir, 'USFM.STY'), SHEET('zown'));
+      writeFileSync(join(projectDir, 'Custom.sty'), SHEET('zcustom'));
+
+      const settings = await new FileParatextProjectSettingsParser(projectDir).parse();
+
+      expect(settings.stylesheet.getTag('zown').styleType).toEqual(UsfmStyleType.Character);
+      expect(settings.stylesheet.getTag('zcustom').styleType).toEqual(UsfmStyleType.Character);
+    });
   });
 });

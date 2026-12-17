@@ -10,10 +10,10 @@ export class FileParatextProjectSettingsParser extends ParatextProjectSettingsPa
   }
 
   protected async createStylesheet(fileName: string): Promise<UsfmStylesheet> {
-    const customStylesheetFileName = join(this.projectDir, fileName);
+    const customStylesheetFileName = 'custom.sty';
     return await createUsfmStylesheet(
-      fileName,
-      (await this.exists(customStylesheetFileName)) ? customStylesheetFileName : undefined,
+      (await this.exists(fileName)) ? join(this.projectDir, fileName) : fileName,
+      (await this.exists(customStylesheetFileName)) ? join(this.projectDir, customStylesheetFileName) : undefined,
     );
   }
 
