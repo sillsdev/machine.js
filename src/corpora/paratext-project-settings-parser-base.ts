@@ -16,7 +16,7 @@ export abstract class ParatextProjectSettingsParserBase {
     if (settingsFileName == null) {
       throw new Error('The project does not contain a settings file.');
     }
-    const parser = new XMLParser();
+    const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', parseTagValue: false });
 
     const settingsXml = parser.parse(await this.open(settingsFileName));
     const root = settingsXml.ScriptureText;
@@ -46,21 +46,24 @@ export abstract class ParatextProjectSettingsParserBase {
     const namingElem = root.Naming;
     if (namingElem != null) {
       const prePart = namingElem.PrePart as string | undefined;
-      if (prePart != null) {
+      if (prePart != null && prePart !== '') {
         prefix = prePart;
       }
       const bookNameForm = namingElem.BookNameForm as string | undefined;
-      if (bookNameForm != null) {
+      if (bookNameForm != null && bookNameForm !== '') {
         form = bookNameForm;
       }
       const postPart = namingElem.PostPart as string | undefined;
-      if (postPart != null) {
+      if (postPart != null && postPart !== '') {
         suffix = postPart;
       }
     }
     const biblicalTermsListSetting =
       (root.BiblicalTermsListSetting as string | undefined) ?? 'Major::BiblicalTerms.xml';
-    const biblicalTermsListParts = biblicalTermsListSetting.split(':', 2);
+    // split into at most three parts; the last part keeps any further colons
+    const allParts = biblicalTermsListSetting.split(':');
+    const biblicalTermsListParts =
+      allParts.length > 3 ? [...allParts.slice(0, 2), allParts.slice(2).join(':')] : allParts;
     if (biblicalTermsListParts.length !== 3) {
       throw new Error(
         `The BiblicalTermsListSetting element in Settings.xml in project ${fullName} is not in the` +
