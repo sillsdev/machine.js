@@ -30,16 +30,17 @@ export class UsfmParserState {
   public verseOffset = 0;
   public lineNumber = 1;
   /**
-   * While the parser calls text or optBreak, the range in the tokenized string that the text came from, or -1. With
-   * whitespace preserved the text has the same length as the range and equals it character for character, except that
-   * ~ reads as a no-break space and except for the cases listed at UsfmToken.offset (the legacy figure caption and
-   * the unclosed milestone). When the text of an unclosed milestone has a space added and contains `//`, every piece
-   * handed to text and optBreak, including the optBreak, gets the range of the whole token. Check that the slice equals the text if you need the
-   * exact source. Without
-   * whitespace preserved the range still covers the source of the text, but the text may be changed. Indices count
-   * UTF-16 code units.
+   * While the parser calls text or optBreak, the index in the tokenized string where the source of the text starts, or
+   * -1. With whitespace preserved the text has the same length as the range and equals it character for character,
+   * except that ~ reads as a no-break space and except for the cases listed at UsfmToken.offset (the legacy figure
+   * caption and the unclosed milestone). When the text of an unclosed milestone has a space added and contains `//`,
+   * every piece handed to text and optBreak, including the optBreak, gets the range of the whole token. Without
+   * whitespace preserved the range still covers the source of the text, the text may be changed, and every piece of a
+   * token split at `//` gets the range of the whole token. Check that the slice equals the text if you need the exact
+   * source. Indices count UTF-16 code units.
    */
   public textOffset = -1;
+  /** The index just after the source of the text while the parser calls text or optBreak, or -1. */
   public textEndOffset = -1;
   public columnNumber = 0;
   public index = -1;

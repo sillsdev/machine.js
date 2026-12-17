@@ -148,6 +148,23 @@ describe('UsfmTokenizer positions', () => {
     expect(tokens[1].text).toEqual('one two three');
     expect([tokens[1].offset, tokens[1].endOffset]).toEqual([3, usfm.length]);
   });
+
+  it('text without preserved whitespace whose collapsed length matches via an added trailing space uses the whole range for optional breaks', async () => {
+    const usfm = '\\p a  b//c\\p d';
+    const stylesheet = await createUsfmStylesheet();
+    const tokens = new UsfmTokenizer(stylesheet).tokenize(usfm, false);
+    expect(tokens[1].text).toEqual('a b//c ');
+    expect(tokens[1].endOffset - tokens[1].offset).toEqual(tokens[1].text!.length);
+
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, stylesheet, undefined, false).processTokens();
+    expect(handler.pieces).toEqual([
+      ['a b', 3, 10],
+      ['//', 3, 10],
+      ['c', 3, 10],
+      ['d', 13, 14],
+    ]);
+  });
 });
 
 class RecordingHandler extends UsfmParserHandlerBase {
@@ -174,7 +191,7 @@ class RecordingHandler extends UsfmParserHandlerBase {
     this.pieces.push([text, state.textOffset, state.textEndOffset]);
     const source = state.textOffset >= 0 ? this.usfm.substring(state.textOffset, state.textEndOffset) : undefined;
     const legacyFigure = state.charTag?.marker === 'fig';
-    if (source == null || (source.replace(/~/g, ' ') !== text && !legacyFigure)) {
+    if (source == null || (source.replace(/~/g, '\u00A0') !== text && !legacyFigure)) {
       this.problems.push(
         `text '${text}' at ${state.textOffset.toString()}-${state.textEndOffset.toString()} is '${source ?? ''}'`,
       );
