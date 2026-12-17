@@ -5,7 +5,8 @@
 // To update the baseline, run the test with the variable set, copy the lines it reports as "regression" or "changed"
 // into baseline.tsv (with a one-line reason) and delete the lines it reports as "unexpected improvement".
 import { XMLParser } from 'fast-xml-parser';
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join, relative, sep } from 'path';
 import { describe, expect, it } from 'vitest';
 
@@ -59,9 +60,12 @@ class RecordingHandler extends UsfmParserHandlerBase {
   private verseNumber = '0';
   private note: Note | undefined;
 
-  addLetters(text: string): void {
-    for (const letter of text.toLowerCase().match(LETTER) ?? []) {
-      this.letters.set(letter, (this.letters.get(letter) ?? 0) + 1);
+  addLetters(...values: (string | undefined)[]): void {
+    for (const value of values) {
+      if (!value) continue;
+      for (const letter of value.toLowerCase().match(LETTER) ?? []) {
+        this.letters.set(letter, (this.letters.get(letter) ?? 0) + 1);
+      }
     }
   }
 
@@ -70,28 +74,54 @@ class RecordingHandler extends UsfmParserHandlerBase {
     this.addLetters(code);
   }
 
-  override chapter(_state: UsfmParserState, number: string): void {
+  override chapter(
+    _state: UsfmParserState,
+    number: string,
+    _marker: string,
+    altNumber: string | undefined,
+    pubNumber: string | undefined,
+  ): void {
     this.chapterNumber = number;
     this.verseNumber = '0';
     this.result.sequence.push('c' + number);
+    this.addLetters(number, altNumber, pubNumber);
   }
 
-  override verse(_state: UsfmParserState, number: string): void {
+  override verse(
+    _state: UsfmParserState,
+    number: string,
+    _marker: string,
+    altNumber: string | undefined,
+    pubNumber: string | undefined,
+  ): void {
     this.verseNumber = number;
     this.result.sequence.push('v' + number);
+    this.addLetters(number, altNumber, pubNumber);
   }
 
   override startNote(_state: UsfmParserState, marker: string, caller: string, category: string | undefined): void {
     this.note = { style: marker, caller, category: category === '' ? undefined : category, text: '' };
     this.result.notes.push(this.note);
-    if (caller) this.addLetters(caller);
+    this.addLetters(caller, category);
   }
 
   override endNote(): void {
     this.note = undefined;
   }
 
+  override startSidebar(_state: UsfmParserState, _marker: string, category: string | undefined): void {
+    this.addLetters(category);
+  }
+
+  override ref(_state: UsfmParserState, _marker: string, display: string, _target: string): void {
+    if (display !== '') this.recordText(display);
+  }
+
   override text(_state: UsfmParserState, text: string): void {
+    this.recordText(text);
+  }
+
+  private recordText(text: string): void {
     this.addLetters(text);
     if (this.note != null) this.note.text += normalize(text);
     else this.result.addText(this.chapterNumber, this.verseNumber, text);
@@ -162,25 +192,30 @@ function sameList<T>(a: T[], b: T[]): boolean {
 }
 
 function compare(expected: Reduced, actual: Reduced): string | undefined {
-  if (expected.book !== actual.book) return 'differs: book code';
-  if (!sameList(expected.sequence, actual.sequence)) return 'differs: chapter/verse sequence';
+  const diffs: string[] = [];
+  if (expected.book !== actual.book) diffs.push('book code');
+  if (!sameList(expected.sequence, actual.sequence)) diffs.push('chapter/verse sequence');
   const styleAndCaller = (notes: Note[]): string[] => notes.map((n) => `${n.style ?? ''}|${n.caller ?? ''}`);
   if (!sameList(styleAndCaller(expected.notes), styleAndCaller(actual.notes))) {
-    return expected.notes.length !== actual.notes.length ||
-      !sameList(
-        expected.notes.map((n) => n.style),
-        actual.notes.map((n) => n.style),
-      )
-      ? 'differs: note count/style/caller'
-      : 'differs: note caller';
+    diffs.push(
+      expected.notes.length !== actual.notes.length ||
+        !sameList(
+          expected.notes.map((n) => n.style),
+          actual.notes.map((n) => n.style),
+        )
+        ? 'note count/style/caller'
+        : 'note caller',
+    );
   }
-  const category = (notes: Note[]): string[] => notes.map((n) => n.category ?? '');
-  if (!sameList(category(expected.notes), category(actual.notes))) return 'differs: note category';
-  const noteText = (notes: Note[]): string[] => notes.map((n) => n.text);
-  if (!sameList(noteText(expected.notes), noteText(actual.notes))) return 'differs: note text';
+  if (expected.notes.length === actual.notes.length) {
+    const category = (notes: Note[]): string[] => notes.map((n) => n.category ?? '');
+    if (!sameList(category(expected.notes), category(actual.notes))) diffs.push('note category');
+    const noteText = (notes: Note[]): string[] => notes.map((n) => n.text);
+    if (!sameList(noteText(expected.notes), noteText(actual.notes))) diffs.push('note text');
+  }
   const flat = (r: Reduced): string[] => r.nonEmptyText().map(([key, value]) => `${key}=${value}`);
-  if (!sameList(flat(expected), flat(actual))) return 'differs: verse text';
-  return undefined;
+  if (!sameList(flat(expected), flat(actual))) diffs.push('verse text');
+  return diffs.length === 0 ? undefined : `differs: ${diffs.join('; ')}`;
 }
 
 function lostLetters(usfm: string, handler: RecordingHandler): boolean {
@@ -197,7 +232,10 @@ function evaluate(
   metadata: string,
 ): string | undefined {
   const match = /<validated>([\s\S]*?)<\/validated>/.exec(metadata);
-  const shouldPass = match != null && match[1].trim() === 'pass';
+  if (match == null) return 'invalid metadata: missing <validated>';
+  const status = match[1].trim();
+  if (status !== 'pass' && status !== 'fail') return `invalid metadata: unexpected <validated> '${status}'`;
+  const shouldPass = status === 'pass';
   const usfm = readFileSync(usfmFile, 'utf8').replace(/^\ufeff/, '');
   const handler = new RecordingHandler();
   try {
@@ -207,7 +245,7 @@ function evaluate(
   }
   if (!shouldPass) return lostLetters(usfm, handler) ? 'text lost' : undefined;
   const xmlFile = join(directory, 'origin.xml');
-  if (!existsSync(xmlFile)) return undefined;
+  if (!existsSync(xmlFile)) return 'missing origin.xml';
   return compare(readExpected(xmlFile), handler.result);
 }
 
@@ -220,12 +258,21 @@ function findCases(directory: string, found: string[] = []): string[] {
   return found;
 }
 
-function readBaseline(): Map<string, string> {
+function readBaseline(path: string = BASELINE_PATH): Map<string, string> {
   const baseline = new Map<string, string>();
-  for (const line of readFileSync(BASELINE_PATH, 'utf8').split(/\r?\n/)) {
+  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (line === '' || line.startsWith('#')) continue;
     const parts = line.split('\t');
-    baseline.set(parts[0], parts[1]);
+    if (parts.length !== 3 || parts[0].trim() === '' || parts[1].trim() === '') {
+      throw new Error(`${path}:${String(index + 1)}: expected 'case<TAB>result<TAB>reason'`);
+    }
+    const [caseId, result] = parts;
+    if (baseline.has(caseId)) {
+      throw new Error(`${path}:${String(index + 1)}: duplicate case id '${caseId}'`);
+    }
+    baseline.set(caseId, result);
   }
   return baseline;
 }
@@ -264,3 +311,106 @@ describe.skipIf(!TCDOCS_DIR)(
     }, 300_000);
   },
 );
+
+describe('USFM conformance harness', () => {
+  it('records ref display text and callback-only arguments', async () => {
+    const stylesheet = await createUsfmStylesheet('usfm.sty');
+    const usfm = [
+      '\\id GEN',
+      '\\c 1a \\ca 2a\\ca* \\cp First',
+      '\\p',
+      '\\v 3b \\va 4b\\va*\\vp Three\\vp* Hello\\f + \\cat People\\cat* \\ft See \\ref Micah 5:2|MIC 5:2\\ref*\\f*',
+      '\\esb \\esbc Background\\esbc*',
+      '\\p Sidebar',
+      '\\esbe',
+      '',
+    ].join('\n');
+    const handler = new RecordingHandler();
+    new UsfmParser(usfm, handler, stylesheet, undefined, false).processTokens();
+
+    expect(lostLetters(usfm, handler)).toBe(false);
+    expect(lostLetters(usfm + 'Z', handler)).toBe(true);
+    expect(handler.result.text.get('1a|3b')).toBe('HelloSidebar');
+    expect(handler.result.notes).toEqual([{ style: 'f', caller: '+', category: 'People', text: 'SeeMicah5:2' }]);
+
+    handler.ref(null as unknown as UsfmParserState, 'ref', ' Also John', 'JHN 1:1');
+    expect(handler.result.text.get('1a|3b')).toBe('HelloSidebarAlsoJohn');
+    expect(lostLetters(usfm + ' Also John', handler)).toBe(false);
+  });
+
+  it('compares and reports all differences', () => {
+    const expected = new Reduced();
+    expected.book = 'GEN';
+    expected.sequence.push('c1');
+    expected.notes.push({ style: 'f', caller: '+', category: 'People', text: 'Alpha' });
+    expected.addText('1', '1', 'One');
+
+    const matching = new Reduced();
+    matching.book = 'GEN';
+    matching.sequence.push('c1');
+    matching.notes.push({ style: 'f', caller: '+', category: 'People', text: 'Alpha' });
+    matching.addText('1', '1', 'One');
+    expect(compare(expected, matching)).toBeUndefined();
+
+    const actual = new Reduced();
+    actual.book = 'EXO';
+    actual.sequence.push('c2');
+    actual.notes.push({ style: 'f', caller: '-', category: 'Places', text: 'Beta' });
+    actual.addText('1', '1', 'Two');
+    expect(compare(expected, actual)).toBe(
+      'differs: book code; chapter/verse sequence; note caller; note category; note text; verse text',
+    );
+
+    const fewerNotes = new Reduced();
+    fewerNotes.book = 'GEN';
+    fewerNotes.sequence.push('c1');
+    fewerNotes.addText('1', '1', 'Two');
+    expect(compare(expected, fewerNotes)).toBe('differs: note count/style/caller; verse text');
+  });
+
+  it('reports invalid metadata and missing origin.xml', async () => {
+    const stylesheet = await createUsfmStylesheet('usfm.sty');
+    const dir = mkdtempSync(join(tmpdir(), 'usfm-conformance-'));
+    try {
+      const usfmFile = join(dir, 'origin.usfm');
+      writeFileSync(usfmFile, '\\id GEN\n\\c 1\n\\p\n\\v 1 Text\n', 'utf8');
+
+      expect(evaluate(stylesheet, dir, usfmFile, '<test-metadata></test-metadata>')).toBe(
+        'invalid metadata: missing <validated>',
+      );
+      expect(evaluate(stylesheet, dir, usfmFile, '<test-metadata><validated>maybe</validated></test-metadata>')).toBe(
+        "invalid metadata: unexpected <validated> 'maybe'",
+      );
+      expect(evaluate(stylesheet, dir, usfmFile, '<test-metadata><validated>pass</validated></test-metadata>')).toBe(
+        'missing origin.xml',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates baseline.tsv and rejects malformed or duplicate rows', () => {
+    expect(readBaseline().size).toBeGreaterThan(0);
+
+    const dir = mkdtempSync(join(tmpdir(), 'usfm-conformance-'));
+    try {
+      const invalidContents = [
+        'missing-tab\n',
+        'case/a\tonly-two-columns\n',
+        '\tdiffers: verse text\treason\n',
+        '   \tdiffers: verse text\treason\n',
+        'case/a\t\treason\n',
+        'case/a\t   \treason\n',
+        'case/a\tdiffers: verse text\treason\textra\n',
+        'case/a\tdiffers: verse text\treason\ncase/a\tthrows\tduplicate\n',
+      ];
+      const baselineFile = join(dir, 'baseline.tsv');
+      for (const content of invalidContents) {
+        writeFileSync(baselineFile, content, 'utf8');
+        expect(() => readBaseline(baselineFile)).toThrow();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
