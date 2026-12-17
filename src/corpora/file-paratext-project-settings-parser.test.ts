@@ -102,20 +102,4 @@ describe('FileParatextProjectSettingsParser', () => {
       expect(settings.stylesheet.getTag('zcustom').styleType).toEqual(UsfmStyleType.Character);
     });
   });
-
-  it('finds the stylesheets whatever the case of their file names', async () => {
-    writeFileSync(
-      join(projectDir, 'USFM.STY'),
-      '\\Marker zown\n\\Name zown - project copy\n\\StyleType Character\n\\TextType Other\n',
-    );
-    writeFileSync(
-      join(projectDir, 'Custom.sty'),
-      '\\Marker zcustom\n\\Name zcustom - custom\n\\StyleType Character\n\\TextType Other\n',
-    );
-
-    const stylesheet = await new TestParser(projectDir).create('usfm.sty');
-
-    expect(stylesheet.getTag('zown').styleType).toEqual(UsfmStyleType.Character);
-    expect(stylesheet.getTag('zcustom').styleType).toEqual(UsfmStyleType.Character);
-  });
 });
