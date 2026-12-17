@@ -1,4 +1,4 @@
-import { last } from '../iterable-utils';
+import { lastOrUndefined } from '../iterable-utils';
 import { UsfmStylesheet } from './usfm-stylesheet';
 import { UsfmStyleType, UsfmTextProperties } from './usfm-tag';
 import { UsfmToken, UsfmTokenType } from './usfm-token';
@@ -141,10 +141,7 @@ export class UsfmTokenizer {
       if (marker === '*') {
         // make sure that previous token was a milestone - have to skip space only tokens that may have been
         // added when preserve_whitespace is true.
-        let prevToken: UsfmToken | undefined = undefined;
-        if (tokens.length > 0) {
-          prevToken = last(tokens, (t) => t.type !== UsfmTokenType.Text || t.text?.trim() !== '');
-        }
+        const prevToken = lastOrUndefined(tokens, (t) => t.type !== UsfmTokenType.Text || t.text?.trim() !== '');
         if (
           prevToken != null &&
           (prevToken.type === UsfmTokenType.Milestone || prevToken.type === UsfmTokenType.MilestoneEnd)
@@ -562,6 +559,7 @@ function findMatchingStartMarker(usfm: string, tokens: UsfmToken[], nextMarkerIn
 
   if (
     expectedStartMarker === '' &&
+    tokens.length > 0 &&
     (tokens[tokens.length - 1].type === UsfmTokenType.Milestone ||
       tokens[tokens.length - 1].type === UsfmTokenType.MilestoneEnd)
   ) {
