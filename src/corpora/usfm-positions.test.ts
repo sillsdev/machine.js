@@ -111,6 +111,17 @@ describe('UsfmTokenizer positions', () => {
     expect(text.endOffset).toEqual(usfm.length);
   });
 
+  it('every piece of an unclosed milestone that has a space added and an optional break gets the whole range', async () => {
+    const usfm = '\\p a\\ts-e\nb//c';
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, await createUsfmStylesheet(), undefined, true).processTokens();
+    // The first piece is the text before the milestone
+    const pieces = handler.pieces.slice(1);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(new Set(pieces.map(([, start, end]) => `${start.toString()}-${end.toString()}`)).size).toEqual(1);
+    expect(pieces.some(([text]) => text === '//')).toBe(true);
+  });
+
   it('text before the attributes of a milestone leaves the attributes in no token', async () => {
     const usfm = '\\ts-s a|b\\*';
     const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
