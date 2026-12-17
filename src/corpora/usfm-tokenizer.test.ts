@@ -46,6 +46,22 @@ describe('UsfmTokenizer', () => {
     expect(result).toEqual(usfm);
   });
 
+  it('detokenize keeps the end of a milestone that a paragraph follows', async () => {
+    const usfm =
+      '\\id MAT - Test\r\n\\c 1\r\n\\p\r\n\\v 1 One \\qt-s |sid="a"\\*Two\\qt-e |eid="a"\\*\r\n\\p Three\r\n';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const result = tokenizer.detokenize(tokenizer.tokenize(usfm));
+    expect(result).toEqual(usfm);
+  });
+
+  it('detokenize keeps the end of a milestone that a marker directly follows', async () => {
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+    const result = tokenizer.detokenize(
+      tokenizer.tokenize('\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 \\qt-s |sid="a"\\*\\p x\r\n'),
+    );
+    expect(result).toEqual('\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 \\qt-s |sid="a"\\*\r\n\\p x\r\n');
+  });
+
   it('tokenize ending paragraph marker', async () => {
     const usfm = `\\id MAT - Test
 \\c 1
