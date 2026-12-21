@@ -345,3 +345,21 @@ describe('UsfmStylesheet', () => {
     expect(indented.rightMargin).toBe(0.25);
   });
 });
+
+describe('USFM 3.1 stylesheet names', () => {
+  it.each([
+    ['usfm3_1.sty', 'usfm.sty'],
+    ['usfm_sb3_1.sty', 'usfm_sb.sty'],
+  ])('loads the bundled %s as %s', async (alias, bundled) => {
+    const aliased = await createUsfmStylesheet(alias);
+    const direct = await createUsfmStylesheet(bundled);
+
+    expect(aliased.getTag('mi').styleType).toBe(direct.getTag('mi').styleType);
+    expect(aliased.getTag('erq').styleType).toBe(direct.getTag('erq').styleType);
+  });
+
+  it('keeps erq only in the study Bible sheet', async () => {
+    expect((await createUsfmStylesheet('usfm3_1.sty')).getTag('erq').styleType).toBe(UsfmStyleType.Unknown);
+    expect((await createUsfmStylesheet('usfm_sb3_1.sty')).getTag('erq').styleType).not.toBe(UsfmStyleType.Unknown);
+  });
+});
