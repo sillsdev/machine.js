@@ -6,13 +6,26 @@ import { describe, expect, it } from 'vitest';
 import { createUsfmStylesheet } from './usfm-stylesheet';
 import { UsfmTextProperties, UsfmTextType } from './usfm-tag';
 
-function writeSheet(contents: string): string {
+function writeSheet(contents: string | Uint8Array): string {
   const path = join(mkdtempSync(join(tmpdir(), 'usfm-sty-')), 'custom.sty');
   writeFileSync(path, contents);
   return path;
 }
 
 describe('UsfmStylesheet', () => {
+  const nonAsciiSheet = '\\Marker zown\n\\Name versión\n\\StyleType Character\n\\TextType Other\n';
+
+  it.each([
+    ['cp1252', Buffer.from(nonAsciiSheet, 'latin1')],
+    ['UTF-8 with a byte order mark', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf8')],
+    ['UTF-16 little endian', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf16le')],
+    ['UTF-16 big endian', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf16le').swap16()],
+  ])('decodes a %s stylesheet', async (_, data) => {
+    const stylesheet = await createUsfmStylesheet(writeSheet(data));
+
+    expect(stylesheet.getTag('zown').name).toBe('versión');
+  });
+
   it('reads values with several words from the bundled usfm.sty', async () => {
     const stylesheet = await createUsfmStylesheet();
 
