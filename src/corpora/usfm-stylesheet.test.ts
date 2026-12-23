@@ -34,9 +34,9 @@ class VerseTextCollector extends UsfmParserHandlerBase {
   }
 }
 
-async function getVerseTexts(usfm: string): Promise<string[]> {
+async function getVerseTexts(usfm: string, sheet = 'usfm.sty'): Promise<string[]> {
   const handler = new VerseTextCollector();
-  const parser = new UsfmParser(usfm, handler, await createUsfmStylesheet());
+  const parser = new UsfmParser(usfm, handler, await createUsfmStylesheet(sheet));
   parser.processTokens();
   return handler.verses.map((v) => v.replace(/\s+/g, ' ').trim());
 }
@@ -343,6 +343,64 @@ describe('UsfmStylesheet', () => {
     const indented = stylesheet.getTag('mi');
     expect(indented.leftMargin).toBe(0.25);
     expect(indented.rightMargin).toBe(0.25);
+  });
+});
+
+describe('USFM translator section breaks', () => {
+  const head = '\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 First. ';
+
+  it.each(SHEETS)('keeps them out of verse text and writes them back in %s', async (sheet) => {
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet(sheet));
+    for (const [body, first, written] of [
+      ['\\ts \\v 2 Second.', 'First.', '\\ts\\*\r\n\\v 2 Second.'],
+      ['\\ts\\v 2 Second.', 'First.', '\\ts\\*\r\n\\v 2 Second.'],
+      ['\\ts\r\n\\p\r\n\\v 2 Second.', 'First.', '\\ts\\*\r\n\\p\r\n\\v 2 Second.'],
+      ['\\ts Third. \\v 2 Second.', 'First. Third.', '\\ts\\*Third.\r\n\\v 2 Second.'],
+      ['\\ts\\* \\v 2 Second.', 'First.', '\\ts\\*\r\n\\v 2 Second.'],
+      ['\\ts-s\\* \\v 2 Second.', 'First.', '\\ts-s\\*\r\n\\v 2 Second.'],
+      ['\\ts-s |sid="x"\\* \\v 2 Second.', 'First.', '\\ts-s |x\\*\r\n\\v 2 Second.'],
+    ]) {
+      expect(await getVerseTexts(head + body, sheet), body).toEqual([first, 'Second.']);
+      expect(tokenizer.detokenize(tokenizer.tokenize(head + body)), body).toEqual(head + written + '\r\n');
+    }
+  });
+
+  it('reads a bare one at the end of the file', async () => {
+    const usfm = '\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 First.\r\n\\ts';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+
+    expect(await getVerseTexts(usfm)).toEqual(['First.']);
+    expect(tokenizer.tokenize(usfm).at(-1)?.type).toEqual(UsfmTokenType.Milestone);
+    expect(tokenizer.detokenize(tokenizer.tokenize(usfm))).toEqual(
+      '\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 First. \\ts\\*\r\n',
+    );
+  });
+
+  it('leaves other unclosed milestones as text', async () => {
+    expect(await getVerseTexts('\\id MAT\n\\c 1\n\\p\n\\v 1 First. \\qt-s\n\\v 2 Second.')).toEqual([
+      'First. \\qt-s',
+      'Second.',
+    ]);
+  });
+});
+
+describe('USFM unclosed and empty 3.1 markers', () => {
+  it.each([
+    ['\\ef + \\ft Note \\v 2 Second.', 'First.'],
+    ['\\ef + \\ef* After. \\v 2 Second.', 'First. After.'],
+  ])('keeps the next verse after %s', async (body, first) => {
+    const usfm = '\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 First. ' + body;
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+
+    expect(await getVerseTexts(usfm)).toEqual([first, 'Second.']);
+    expect(tokenizer.detokenize(tokenizer.tokenize(usfm))).toContain('\\v 2 Second.');
+  });
+
+  it('runs an unclosed sidebar to the next chapter', async () => {
+    const head = '\\id MAT\n\\c 1\n\\p\n\\v 1 First.\n\\esb\n\\p Side.\n';
+
+    expect(await getVerseTexts(head + '\\v 2 Second.')).toEqual(['First.', '']);
+    expect(await getVerseTexts(head + '\\c 2\n\\p\n\\v 1 Next.')).toEqual(['First.', 'Next.']);
   });
 });
 
