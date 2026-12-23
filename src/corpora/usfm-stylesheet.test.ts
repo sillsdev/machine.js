@@ -376,6 +376,27 @@ describe('USFM translator section breaks', () => {
     );
   });
 
+  it.each([false, true])(
+    'leaves an unclosed one with attributes as text (preserve whitespace: %s)',
+    async (preserveWhitespace) => {
+      const usfm = '\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 First. \\ts |sid="x"\r\n\\v 2 Second.\r\n';
+      const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+
+      const tokens = tokenizer.tokenize(usfm, preserveWhitespace);
+
+      expect(tokens.filter((t) => t.type === UsfmTokenType.Milestone)).toEqual([]);
+      expect(await getVerseTexts(usfm)).toEqual(['First. \\ts|sid="x"', 'Second.']);
+      expect(tokenizer.detokenize(tokens, preserveWhitespace)).not.toContain('\\*');
+    },
+  );
+
+  it('round-trips a bare one with preserved whitespace', async () => {
+    const usfm = '\\id MAT\r\n\\c 1\r\n\\p\r\n\\v 1 First. \\ts\r\n\\v 2 Second.\r\n';
+    const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
+
+    expect(tokenizer.detokenize(tokenizer.tokenize(usfm, true), true)).toEqual(usfm.replace('\\ts', '\\ts\\*'));
+  });
+
   it('leaves other unclosed milestones as text', async () => {
     expect(await getVerseTexts('\\id MAT\n\\c 1\n\\p\n\\v 1 First. \\qt-s who\n\\v 2 Second.')).toEqual([
       'First. \\qt-s who',

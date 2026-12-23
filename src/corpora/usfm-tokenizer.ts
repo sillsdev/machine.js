@@ -221,8 +221,8 @@ export class UsfmTokenizer {
           // Instead create at text token for all the text up to the beginning of the next marker. This will make
           // typing of milestones easiest since the partially typed milestone more be reformatted to have a normal
           // ending even if it hasn't been typed yet.
-          // USFM 2 writes the translator's section break bare, so \ts is complete without \*.
-          if (marker !== 'ts' && !milestoneEnded(usfm, index)) {
+          // USFM 2 writes the translator's section break bare, so \ts without attributes is complete without \*.
+          if (!milestoneEnded(usfm, index) && (marker !== 'ts' || startsAttributes(usfm, index))) {
             let endOfText = index < usfm.length - 1 ? usfm.indexOf('\\', index) : -1;
             if (endOfText === -1) {
               endOfText = usfm.length;
@@ -573,6 +573,13 @@ function beforeEndMarker(usfm: string, nextMarkerIndex: number): string | undefi
     return undefined;
   }
   return usfm.substring(nextMarkerIndex + 1, index);
+}
+
+function startsAttributes(usfm: string, index: number): boolean {
+  while (index < usfm.length && isNonsemanticWhitespace(usfm[index])) {
+    index++;
+  }
+  return usfm[index] === '|';
 }
 
 function milestoneEnded(usfm: string, index: number): boolean {
