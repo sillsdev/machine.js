@@ -24,6 +24,9 @@ const WHITE_SPACE = /[\s\u00a0\u200b-\u200f\u2028\u2029\ufeff]+/g;
 const MARKER = /\\\+?[A-Za-z0-9-]+\*?/g;
 const ATTRIBUTES = /\|[^\\]*/g;
 const LETTER = /\p{L}/gu;
+// USX elements that start a word, as the parser's start events for them do. A verse starts one too, which matters when a
+// source repeats a verse number and the two texts are joined.
+const BLOCK_ELEMENTS = new Set(['para', 'row', 'cell']);
 
 interface Note {
   style: string | undefined;
@@ -33,7 +36,7 @@ interface Note {
 }
 
 function normalize(text: string): string {
-  return text.replace(WHITE_SPACE, '');
+  return text.replace(WHITE_SPACE, ' ').trim();
 }
 
 class Reduced {
@@ -44,11 +47,12 @@ class Reduced {
 
   addText(chapter: string, verse: string, text: string): void {
     const key = `${chapter}|${verse}`;
-    this.text.set(key, (this.text.get(key) ?? '') + normalize(text));
+    this.text.set(key, (this.text.get(key) ?? '') + text);
   }
 
   nonEmptyText(): [string, string][] {
     return [...this.text.entries()]
+      .map(([key, value]): [string, string] => [key, normalize(value)])
       .filter(([, value]) => value !== '')
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   }
@@ -98,6 +102,23 @@ class RecordingHandler extends UsfmParserHandlerBase {
     this.verseNumber = number;
     this.result.sequence.push('v' + number);
     this.addLetters(number, altNumber, pubNumber);
+    this.breakWord();
+  }
+
+  override startPara(): void {
+    this.breakWord();
+  }
+
+  override startRow(): void {
+    this.breakWord();
+  }
+
+  override startCell(): void {
+    this.breakWord();
+  }
+
+  private breakWord(): void {
+    if (this.note == null) this.result.addText(this.chapterNumber, this.verseNumber, ' ');
   }
 
   override startNote(_state: UsfmParserState, marker: string, caller: string, category: string | undefined): void {
@@ -124,7 +145,7 @@ class RecordingHandler extends UsfmParserHandlerBase {
 
   private recordText(text: string): void {
     this.addLetters(text);
-    if (this.note != null) this.note.text += normalize(text);
+    if (this.note != null) this.note.text += text;
     else this.result.addText(this.chapterNumber, this.verseNumber, text);
   }
 }
@@ -171,13 +192,15 @@ function readExpected(xmlFile: string): Reduced {
       if (name === 'verse' && attributes.number) {
         verse = attributes.number;
         reduced.sequence.push('v' + attributes.number);
+        reduced.addText(chapter, verse, ' ');
       }
+      if (BLOCK_ELEMENTS.has(name)) reduced.addText(chapter, verse, ' ');
       if (name === 'note') {
         reduced.notes.push({
           style: attributes.style,
           caller: attributes.caller,
           category: attributes.category,
-          text: normalize(textOf(children)),
+          text: textOf(children),
         });
         continue;
       }
@@ -211,7 +234,7 @@ function compare(expected: Reduced, actual: Reduced): string | undefined {
   if (expected.notes.length === actual.notes.length) {
     const category = (notes: Note[]): string[] => notes.map((n) => n.category ?? '');
     if (!sameList(category(expected.notes), category(actual.notes))) diffs.push('note category');
-    const noteText = (notes: Note[]): string[] => notes.map((n) => n.text);
+    const noteText = (notes: Note[]): string[] => notes.map((n) => normalize(n.text));
     if (!sameList(noteText(expected.notes), noteText(actual.notes))) diffs.push('note text');
   }
   const flat = (r: Reduced): string[] => r.nonEmptyText().map(([key, value]) => `${key}=${value}`);
@@ -335,11 +358,13 @@ describe('USFM conformance harness', () => {
 
     expect(lostLetters(usfm, handler)).toBe(false);
     expect(lostLetters(usfm + 'Z', handler)).toBe(true);
-    expect(handler.result.text.get('1a|3b')).toBe('HelloSidebar');
-    expect(handler.result.notes).toEqual([{ style: 'f', caller: '+', category: 'People', text: 'SeeMicah5:2' }]);
+    expect(new Map(handler.result.nonEmptyText()).get('1a|3b')).toBe('Hello Sidebar');
+    expect(handler.result.notes.map((n) => ({ ...n, text: normalize(n.text) }))).toEqual([
+      { style: 'f', caller: '+', category: 'People', text: 'See Micah 5:2' },
+    ]);
 
     handler.ref(null as unknown as UsfmParserState, 'ref', ' Also John', 'JHN 1:1');
-    expect(handler.result.text.get('1a|3b')).toBe('HelloSidebarAlsoJohn');
+    expect(new Map(handler.result.nonEmptyText()).get('1a|3b')).toBe('Hello Sidebar Also John');
     expect(lostLetters(usfm + ' Also John', handler)).toBe(false);
   });
 
@@ -373,6 +398,41 @@ describe('USFM conformance harness', () => {
     expect(compare(expected, fewerNotes)).toBe('differs: note count/style/caller; verse text');
   });
 
+  it('reports a lost word break', () => {
+    const reduced = (verseText: string, noteText: string): Reduced => {
+      const result = new Reduced();
+      result.addText('1', '1', verseText);
+      result.notes.push({ style: 'f', caller: '+', category: undefined, text: noteText });
+      return result;
+    };
+    const expected = reduced(' one\n  two ', 'three four');
+
+    expect(compare(expected, reduced('one two', 'three  four'))).toBeUndefined();
+    expect(compare(expected, reduced('onetwo', 'threefour'))).toBe('differs: note text; verse text');
+  });
+
+  it('breaks words at blocks in parser and USX text', async () => {
+    const stylesheet = await createUsfmStylesheet('usfm.sty');
+    const usfm = '\\id GEN\n\\c 1\n\\p\n\\v 1 one\n\\p two\n\\tr \\tc1 three\\tc2 four\n';
+    const handler = new RecordingHandler();
+    new UsfmParser(usfm, handler, stylesheet, undefined, false).processTokens();
+
+    const dir = mkdtempSync(join(tmpdir(), 'usfm-conformance-'));
+    try {
+      const xmlFile = join(dir, 'origin.xml');
+      const xml =
+        '<usx><book code="GEN"/><chapter number="1"/><para><verse number="1"/>one</para><para>two</para>' +
+        '<table><row><cell>three</cell><cell>four</cell></row></table></usx>';
+      writeFileSync(xmlFile, xml, 'utf8');
+      const expected = readExpected(xmlFile).nonEmptyText();
+
+      expect(expected).toEqual([['1|1', 'one two three four']]);
+      expect(handler.result.nonEmptyText()).toEqual(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('prints problem lines that load as a baseline', () => {
     const actual = new Map([
       ['case/a', 'throws'],
@@ -399,7 +459,7 @@ describe('USFM conformance harness', () => {
     const handler = new RecordingHandler();
     new UsfmParser(usfm, handler, stylesheet, undefined, false).processTokens();
 
-    expect(handler.result.text.get('1|22')).toBe('BeforeAfter');
+    expect(new Map(handler.result.nonEmptyText()).get('1|22')).toBe('Before After');
     expect(lostLetters(usfm, handler)).toBe(false);
   });
 
