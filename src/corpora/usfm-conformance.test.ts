@@ -21,7 +21,7 @@ const BASELINE_PATH = join(TEST_DATA_PATH, 'usfm-conformance', 'baseline.tsv');
 
 const WHITE_SPACE = /[\s\u00a0\u200b-\u200f\u2028\u2029\ufeff]+/g;
 const MARKER = /\\\+?[A-Za-z0-9-]+\*?/g;
-const ATTRIBUTES = /\|[^\\\n]*/g;
+const ATTRIBUTES = /\|[^\\]*/g;
 const LETTER = /\p{L}/gu;
 
 interface Note {
@@ -219,7 +219,8 @@ function compare(expected: Reduced, actual: Reduced): string | undefined {
 }
 
 function lostLetters(usfm: string, handler: RecordingHandler): boolean {
-  const source = usfm.replace(MARKER, ' ').replace(ATTRIBUTES, ' ').toLowerCase();
+  // Strip attribute spans before markers so multiline attributes end at the closing backslash.
+  const source = usfm.replace(ATTRIBUTES, ' ').replace(MARKER, ' ').toLowerCase();
   const counts = new Map<string, number>();
   for (const letter of source.match(LETTER) ?? []) counts.set(letter, (counts.get(letter) ?? 0) + 1);
   return [...counts].some(([letter, count]) => count > (handler.letters.get(letter) ?? 0));
@@ -366,6 +367,16 @@ describe('USFM conformance harness', () => {
     fewerNotes.sequence.push('c1');
     fewerNotes.addText('1', '1', 'Two');
     expect(compare(expected, fewerNotes)).toBe('differs: note count/style/caller; verse text');
+  });
+
+  it('does not count multiline milestone attributes as lost text', async () => {
+    const stylesheet = await createUsfmStylesheet('usfm.sty');
+    const usfm = '\\id GEN\n\\c 1\n\\p\n\\v 22 Before \\qt1-s |sid="qt1_ACT_17:22"\nwho="Paul"\\*After\n';
+    const handler = new RecordingHandler();
+    new UsfmParser(usfm, handler, stylesheet, undefined, false).processTokens();
+
+    expect(handler.result.text.get('1|22')).toBe('BeforeAfter');
+    expect(lostLetters(usfm, handler)).toBe(false);
   });
 
   it('reports invalid metadata and missing origin.xml', async () => {
