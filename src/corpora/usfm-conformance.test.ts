@@ -3,8 +3,8 @@
 // The baseline belongs to tcdocs commit 48a991e (main, a 3.2 draft): git clone https://github.com/usfm-bible/tcdocs,
 // git -C tcdocs checkout 48a991e, then set USFM_TCDOCS_DIR to the clone. Another commit may report differences.
 // To update the baseline, run the test with the variable set. Copy each tab-separated line it prints under "regression"
-// or "changed" into baseline.tsv (replacing the case's old line) without the indentation the test runner adds, write the
-// reason in place of TODO, and delete the lines of the cases it reports as "unexpected improvement".
+// or "changed" into baseline.tsv (replacing the case's old line), write the reason in place of TODO, and delete the
+// lines of the cases it reports as "unexpected improvement".
 import { XMLParser } from 'fast-xml-parser';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -335,7 +335,9 @@ describe.skipIf(!TCDOCS_DIR)(
       }
       expect(cases).toBeGreaterThan(0);
 
-      expect(reportProblems(actual, readBaseline()).join('\n')).toBe('');
+      const problems = reportProblems(actual, readBaseline());
+      // expect.fail prints the lines as they are; a failed toBe would print them as a diff.
+      if (problems.length > 0) expect.fail(problems.join('\n'));
     }, 300_000);
   },
 );
