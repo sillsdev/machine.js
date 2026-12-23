@@ -22,11 +22,24 @@ function isUnclosedMilestone(token: UsfmToken, source: string): boolean {
   return source.startsWith('\\') && token.text!.startsWith('\\');
 }
 
-function isLegacyFigure(tokens: readonly UsfmToken[], token: UsfmToken): boolean {
-  return !token.text!.includes('|') && tokens.some((t) => t.marker === 'fig' && t.offset <= token.offset);
+// Converting a legacy figure moves the caption to the "alt" attribute and gives the text token another field
+function isLegacyFigure(tokens: readonly UsfmToken[], token: UsfmToken, source: string): boolean {
+  const index = tokens.indexOf(token);
+  return tokens
+    .slice(index + 1, index + 2)
+    .some((t) => t.type === UsfmTokenType.Attribute && t.getAttribute('alt') === source.trim());
 }
 
 describe('UsfmTokenizer positions', () => {
+  it('excuses only the caption of a converted figure from matching its source', async () => {
+    const usfm = '\\p \\fig a|b|c|d|e|f|g|h\\fig* after';
+    const tokens = new UsfmTokenizer(await createUsfmStylesheet()).tokenize(usfm, true);
+    const excused = tokens.filter(
+      (t) => t.type === UsfmTokenType.Text && isLegacyFigure(tokens, t, usfm.substring(t.offset, t.endOffset)),
+    );
+    expect(excused.map((t) => t.text)).toEqual([' f']);
+  });
+
   it.each(CASES.map((c) => [c.id, c.usfm]))('tokens point at their source: %s', async (_id, usfm) => {
     const tokenizer = new UsfmTokenizer(await createUsfmStylesheet());
     for (const preserve of [true, false]) {
@@ -38,7 +51,12 @@ describe('UsfmTokenizer positions', () => {
         expect(token.endOffset).toBeLessThanOrEqual(usfm.length);
         const source = usfm.substring(token.offset, token.endOffset);
         if (token.type === UsfmTokenType.Text) {
-          if (preserve && source.length > 0 && !isUnclosedMilestone(token, source) && !isLegacyFigure(tokens, token)) {
+          if (
+            preserve &&
+            source.length > 0 &&
+            !isUnclosedMilestone(token, source) &&
+            !isLegacyFigure(tokens, token, source)
+          ) {
             expect(token.text).toEqual(source);
           }
         } else if (token.type === UsfmTokenType.Attribute) {
