@@ -162,6 +162,16 @@ describe('UsfmTokenizer positions', () => {
     expect(columns).toEqual([4, 4, 4, 4, 4]);
   });
 
+  it('text offsets are reset outside text and optBreak', async () => {
+    const usfm = '\\p \\v 1 \\nd a//b\\nd*\\v 2';
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, await createUsfmStylesheet(), undefined, true).processTokens();
+    expect(handler.outsideTextOffsets.length).toBeGreaterThan(0);
+    for (const offsets of handler.outsideTextOffsets) {
+      expect(offsets).toEqual([-1, -1]);
+    }
+  });
+
   it('parser text with no-break space and optional breaks', async () => {
     const usfm = '\\p a~b//c';
     const handler = new RecordingHandler(usfm);
@@ -203,9 +213,22 @@ class RecordingHandler extends UsfmParserHandlerBase {
   readonly pieces: [string, number, number][] = [];
   readonly problems: string[] = [];
   readonly cuts: number[] = [];
+  readonly outsideTextOffsets: [number, number][] = [];
 
   constructor(private readonly usfm: string) {
     super();
+  }
+
+  override startPara(state: UsfmParserState): void {
+    this.outsideTextOffsets.push([state.textOffset, state.textEndOffset]);
+  }
+
+  override verse(state: UsfmParserState): void {
+    this.outsideTextOffsets.push([state.textOffset, state.textEndOffset]);
+  }
+
+  override endChar(state: UsfmParserState): void {
+    this.outsideTextOffsets.push([state.textOffset, state.textEndOffset]);
   }
 
   override gotMarker(state: UsfmParserState): void {

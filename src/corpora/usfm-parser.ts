@@ -515,15 +515,20 @@ export class UsfmParser {
           let partStart = 0;
 
           // Replace // with <optbreak/>
-          for (const part of text.split(OPT_BREAK_SPLITTER)) {
-            this.state.textOffset = verbatim ? token.offset + partStart : token.offset;
-            this.state.textEndOffset = verbatim ? this.state.textOffset + part.length : token.endOffset;
-            partStart += part.length;
-            if (part === '//') {
-              this.handler.optBreak(this.state);
-            } else {
-              this.handler.text(this.state, part);
+          try {
+            for (const part of text.split(OPT_BREAK_SPLITTER)) {
+              this.state.textOffset = verbatim ? token.offset + partStart : token.offset;
+              this.state.textEndOffset = verbatim ? this.state.textOffset + part.length : token.endOffset;
+              partStart += part.length;
+              if (part === '//') {
+                this.handler.optBreak(this.state);
+              } else {
+                this.handler.text(this.state, part);
+              }
             }
+          } finally {
+            this.state.textOffset = -1;
+            this.state.textEndOffset = -1;
           }
         }
         break;
