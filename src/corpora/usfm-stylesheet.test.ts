@@ -377,8 +377,8 @@ describe('USFM translator section breaks', () => {
   });
 
   it('leaves other unclosed milestones as text', async () => {
-    expect(await getVerseTexts('\\id MAT\n\\c 1\n\\p\n\\v 1 First. \\qt-s\n\\v 2 Second.')).toEqual([
-      'First. \\qt-s',
+    expect(await getVerseTexts('\\id MAT\n\\c 1\n\\p\n\\v 1 First. \\qt-s who\n\\v 2 Second.')).toEqual([
+      'First. \\qt-s who',
       'Second.',
     ]);
   });
