@@ -2,8 +2,9 @@
 // compares each result with the committed baseline. Skipped unless USFM_TCDOCS_DIR names a local copy of tcdocs.
 // The baseline belongs to tcdocs commit 48a991e (main, a 3.2 draft): git clone https://github.com/usfm-bible/tcdocs,
 // git -C tcdocs checkout 48a991e, then set USFM_TCDOCS_DIR to the clone. Another commit may report differences.
-// To update the baseline, run the test with the variable set, copy the lines it reports as "regression" or "changed"
-// into baseline.tsv (with a one-line reason) and delete the lines it reports as "unexpected improvement".
+// To update the baseline, run the test with the variable set. Copy each tab-separated line it prints under "regression"
+// or "changed" into baseline.tsv (replacing the case's old line) without the indentation the test runner adds, write the
+// reason in place of TODO, and delete the lines of the cases it reports as "unexpected improvement".
 import { XMLParser } from 'fast-xml-parser';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -278,6 +279,19 @@ function readBaseline(path: string = BASELINE_PATH): Map<string, string> {
   return baseline;
 }
 
+function reportProblems(actual: Map<string, string>, expected: Map<string, string>): string[] {
+  const problems: string[] = [];
+  for (const [id, result] of actual) {
+    const known = expected.get(id);
+    if (known == null) problems.push(`# regression (baseline: matches)\n${id}\t${result}\tTODO`);
+    else if (known !== result) problems.push(`# changed (baseline: '${known}')\n${id}\t${result}\tTODO`);
+  }
+  for (const [id, known] of expected) {
+    if (!actual.has(id)) problems.push(`# unexpected improvement or missing case: ${id} (baseline: '${known}')`);
+  }
+  return problems;
+}
+
 describe.skipIf(!TCDOCS_DIR)(
   'official USFM test cases (set USFM_TCDOCS_DIR to a local copy of usfm-bible/tcdocs)',
   () => {
@@ -298,17 +312,7 @@ describe.skipIf(!TCDOCS_DIR)(
       }
       expect(cases).toBeGreaterThan(0);
 
-      const expected = readBaseline();
-      const problems: string[] = [];
-      for (const [id, result] of actual) {
-        const known = expected.get(id);
-        if (known == null) problems.push(`regression: ${id} now '${result}' (baseline: matches)`);
-        else if (known !== result) problems.push(`changed: ${id} now '${result}' (baseline: '${known}')`);
-      }
-      for (const [id, known] of expected) {
-        if (!actual.has(id)) problems.push(`unexpected improvement or missing case: ${id} (baseline: '${known}')`);
-      }
-      expect(problems.join('\n')).toBe('');
+      expect(reportProblems(actual, readBaseline()).join('\n')).toBe('');
     }, 300_000);
   },
 );
@@ -367,6 +371,26 @@ describe('USFM conformance harness', () => {
     fewerNotes.sequence.push('c1');
     fewerNotes.addText('1', '1', 'Two');
     expect(compare(expected, fewerNotes)).toBe('differs: note count/style/caller; verse text');
+  });
+
+  it('prints problem lines that load as a baseline', () => {
+    const actual = new Map([
+      ['case/a', 'throws'],
+      ['case/b', 'text lost'],
+    ]);
+    const known = new Map([
+      ['case/b', 'throws'],
+      ['case/c', 'throws'],
+    ]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'usfm-conformance-'));
+    try {
+      const baselineFile = join(dir, 'baseline.tsv');
+      writeFileSync(baselineFile, reportProblems(actual, known).join('\n') + '\n', 'utf8');
+      expect(readBaseline(baselineFile)).toEqual(actual);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('does not count multiline milestone attributes as lost text', async () => {
