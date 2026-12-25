@@ -90,6 +90,7 @@ export class UsfmTokenizer {
           const textToken = new UsfmToken(UsfmTokenType.Text, undefined, text, undefined, undefined, lineNum, colNum);
           textToken.offset = index;
           textToken.endOffset = textEnd;
+          textToken.isVerbatim = index >= 0 && textEnd - index === text.length && usfm.slice(index, textEnd) === text;
           tokens.push(textToken);
         }
 
@@ -136,7 +137,8 @@ export class UsfmTokenizer {
         index++;
       }
 
-      const marker = usfm.substring(markerStart, index).trimEnd();
+      // String.trimEnd also strips U+FEFF (byte order mark); the other readers do not.
+      const marker = usfm.substring(markerStart, index).replace(/[^\S\uFEFF]+$/, '');
       // Milestone stop/end markers are ended with \*, so marker will just be * and can be skipped
       if (marker === '*') {
         // make sure that previous token was a milestone - have to skip space only tokens that may have been
@@ -239,7 +241,7 @@ export class UsfmTokenizer {
           // typing of milestones easiest since the partially typed milestone more be reformatted to have a normal
           // ending even if it hasn't been typed yet.
           if (!milestoneEnded(usfm, index)) {
-            let endOfText = index < usfm.length - 1 ? usfm.indexOf('\\', index) : -1;
+            let endOfText = index < usfm.length ? usfm.indexOf('\\', index) : -1;
             if (endOfText === -1) {
               endOfText = usfm.length;
             }
@@ -248,17 +250,19 @@ export class UsfmTokenizer {
             if (milestoneText.length > 0 && !milestoneText.startsWith(' ') && !milestoneText.startsWith('|')) {
               milestoneText = ' ' + milestoneText;
             }
-            tokens.push(
-              new UsfmToken(
-                UsfmTokenType.Text,
-                undefined,
-                '\\' + marker + milestoneText,
-                undefined,
-                undefined,
-                lineNum,
-                colNum,
-              ),
+            const text = '\\' + marker + milestoneText;
+            const milestoneToken = new UsfmToken(
+              UsfmTokenType.Text,
+              undefined,
+              text,
+              undefined,
+              undefined,
+              lineNum,
+              colNum,
             );
+            milestoneToken.isVerbatim =
+              tokenStart >= 0 && endOfText - tokenStart === text.length && usfm.slice(tokenStart, endOfText) === text;
+            tokens.push(milestoneToken);
             index = endOfText;
           } else if (tag.styleType === UsfmStyleType.Milestone) {
             tokens.push(

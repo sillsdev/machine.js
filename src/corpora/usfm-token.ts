@@ -33,19 +33,36 @@ export class UsfmToken {
   offset = -1;
   /** The index just after the source of this token, or -1 if unknown. */
   endOffset = -1;
+  /** True when `text` matches the exact source slice `[offset, endOffset)` at tokenization time. */
+  isVerbatim = false;
 
+  private _text?: string;
   private _attributes?: UsfmAttribute[];
   private _defaultAttributeName?: string;
 
   constructor(
     public readonly type: UsfmTokenType,
     public readonly marker?: string,
-    public text?: string,
+    text?: string,
     public readonly endMarker?: string,
     public readonly data?: string,
     public readonly lineNumber = -1,
     public readonly columnNumber = -1,
-  ) {}
+  ) {
+    this._text = text;
+  }
+
+  /** Changing the text makes the parser give every piece of it the range of the whole token. */
+  get text(): string | undefined {
+    return this._text;
+  }
+
+  set text(value: string | undefined) {
+    if (value !== this._text) {
+      this.isVerbatim = false;
+    }
+    this._text = value;
+  }
 
   get attributes(): readonly UsfmAttribute[] | undefined {
     return this._attributes;
@@ -100,7 +117,7 @@ export class UsfmToken {
         this.appendAttribute(attributeList, 'copy', parts[3]);
         let whitespace = '';
         if (preserveWhitespace) {
-          whitespace = text.substring(0, text.trimStart().length);
+          whitespace = text.substring(0, text.length - text.trimStart().length);
         }
         text = whitespace + parts[4];
         this.appendAttribute(attributeList, 'ref', parts[5]);

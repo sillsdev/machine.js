@@ -181,6 +181,26 @@ describe('UsfmParser verse 0 (machine #344)', () => {
     expect(verseText('\\id GEN\\p x')).toEqual([['x', false]]);
   });
 
+  it('does not treat text after an invalid or non-positive chapter as verse text', () => {
+    expect(verseText('\\c abc\\p x')).toEqual([['x', false]]);
+    expect(verseText('\\c 0\\p x')).toEqual([['x', false]]);
+    expect(verseText('\\c\\p x')).toEqual([['x', false]]);
+    expect(verseText('\\c \\p x')).toEqual([['x', false]]);
+  });
+
+  it('treats a leading invalid verse as verse 0 and not verse text', () => {
+    const seen = parse('\\v x a\\v 1 b');
+    expect(seen.filter((s) => s.kind === 'verse').map((s) => s.verseNum)).toEqual([0, 1]);
+    expect(seen.filter((s) => s.kind === 'text').map((s) => [s.data, s.isVerseText])).toEqual([
+      ['a ', false],
+      ['b', true],
+    ]);
+  });
+
+  it('treats verse 0 after a chapter marker as verse text', () => {
+    expect(verseText('\\c 1\\p\\v 0 a')).toEqual([['a', true]]);
+  });
+
   it('treats the text of an explicit verse 0 as verse text', () => {
     expect(verseText('\\id MAT - Test\n\\h\n\\mt\n\\c 1\n\\p \\v 0 Verse zero.\n\\s\n\\p \\v 1 Verse one.\n')).toEqual([
       ['- Test', false],

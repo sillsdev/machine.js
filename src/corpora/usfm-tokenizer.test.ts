@@ -3,6 +3,9 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 
 import { USFM_TEST_PROJECT_PATH } from './test-helpers';
+import { UsfmParser } from './usfm-parser';
+import { UsfmParserHandlerBase } from './usfm-parser-handler-base';
+import { UsfmParserState } from './usfm-parser-state';
 import { createUsfmStylesheet } from './usfm-stylesheet';
 import { UsfmTokenType } from './usfm-token';
 import { UsfmPreserveWhitespaceMode, UsfmTokenizer } from './usfm-tokenizer';
@@ -75,6 +78,41 @@ describe('UsfmTokenizer', () => {
     const tokens = tokenizer.tokenize('\\p a\uFEFF\uFEFFb c');
     expect(tokens[1].text).toEqual('a\uFEFF\uFEFFb c');
   });
+
+  it('keeps a trailing byte order mark as part of an unknown marker', async () => {
+    const stylesheet = await createUsfmStylesheet();
+    const tokens = new UsfmTokenizer(stylesheet).tokenize('\\s1\uFEFF x');
+    expect(tokens[0].type).toEqual(UsfmTokenType.Unknown);
+    expect(tokens[0].marker).toEqual('s1\uFEFF');
+
+    const paras: [string, boolean, boolean][] = [];
+    const handler = new (class extends UsfmParserHandlerBase {
+      override startPara(state: UsfmParserState, marker: string, unknown: boolean): void {
+        paras.push([marker, unknown, state.isVersePara]);
+      }
+    })();
+    new UsfmParser('\\s1\uFEFF x', handler, stylesheet).processTokens();
+    expect(paras).toEqual([['s1\uFEFF', true, true]]);
+  });
+
+  it('emits trailing backslash after an unclosed milestone as a separate empty unknown marker', async () => {
+    const stylesheet = await createUsfmStylesheet();
+    const tokens = new UsfmTokenizer(stylesheet).tokenize('\\ts-s\\');
+    expect(tokens.map((t) => [t.type, t.marker, t.text])).toEqual([
+      [UsfmTokenType.Text, undefined, '\\ts-s'],
+      [UsfmTokenType.Unknown, '', undefined],
+    ]);
+  });
+
+  it.each(['\\p a \\ts-s\\f + \\ft note\\f* b', '\\p a \\ts-s\\v 2 b'])(
+    'keeps the next marker after an unclosed milestone: %s',
+    async (usfm) => {
+      const tokens = new UsfmTokenizer(await createUsfmStylesheet()).tokenize(usfm);
+      expect(tokens.some((t) => t.type === UsfmTokenType.Text && t.text?.trimEnd() === '\\ts-s')).toBe(true);
+      expect(tokens.some((t) => t.type === UsfmTokenType.Note || t.type === UsfmTokenType.Verse)).toBe(true);
+      expect(tokens.some((t) => t.text != null && (t.text.includes('\\f') || t.text.includes('\\v')))).toBe(false);
+    },
+  );
 
   it('tokenize line and column after newlines', async () => {
     const usfm = '\\id MAT\n\\c 1\n\\p\n\\v 1 abc\n  def \\w g\\w*\n\n\\v 2 x';

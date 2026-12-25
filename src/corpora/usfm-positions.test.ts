@@ -207,6 +207,62 @@ describe('UsfmTokenizer positions', () => {
       ['d', 13, 14],
     ]);
   });
+
+  it('legacy figure with same-length replacement caption containing // gets the whole token range', async () => {
+    const usfm = '\\p \\fig 12345|s|z|l|c|a//bc|r|\\fig*';
+    const stylesheet = await createUsfmStylesheet();
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, stylesheet, undefined, true).processTokens();
+    expect(handler.pieces.slice(1)).toEqual([
+      [' a', 7, 13],
+      ['//', 7, 13],
+      ['bc', 7, 13],
+    ]);
+  });
+
+  it('edited token text with same length containing // gets the whole token range', async () => {
+    const usfm = '\\v 1 12345';
+    const stylesheet = await createUsfmStylesheet();
+    const tokens = new UsfmTokenizer(stylesheet).tokenize(usfm, true);
+    const textToken = tokens.find((t) => t.type === UsfmTokenType.Text)!;
+    expect(textToken.text).toEqual(' 12345');
+    textToken.text = ' a//bc';
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(tokens, handler, stylesheet, undefined, true).processTokens();
+    expect(handler.pieces).toEqual([
+      [' a', 4, 10],
+      ['//', 4, 10],
+      ['bc', 4, 10],
+    ]);
+  });
+
+  it('unclosed milestone with tab replaced by space and containing // gets the whole token range', async () => {
+    const usfm = '\\ts-e\tb//c';
+    const stylesheet = await createUsfmStylesheet();
+    const tokens = new UsfmTokenizer(stylesheet).tokenize(usfm, false);
+    expect(tokens[0].text).toEqual('\\ts-e b//c');
+    expect(tokens[0].endOffset - tokens[0].offset).toEqual(tokens[0].text!.length);
+
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(tokens, handler, stylesheet, undefined, false).processTokens();
+    expect(handler.pieces).toEqual([
+      ['\\ts-e b', 0, 10],
+      ['//', 0, 10],
+      ['c', 0, 10],
+    ]);
+  });
+
+  it('unmodified // text with preserveWhitespace = false slices per piece', async () => {
+    const usfm = '\\v 1 a//b';
+    const stylesheet = await createUsfmStylesheet();
+    const handler = new RecordingHandler(usfm);
+    new UsfmParser(usfm, handler, stylesheet, undefined, false).processTokens();
+    expect(handler.pieces).toEqual([
+      ['a', 5, 6],
+      ['//', 6, 8],
+      ['b', 8, 9],
+    ]);
+  });
 });
 
 class RecordingHandler extends UsfmParserHandlerBase {

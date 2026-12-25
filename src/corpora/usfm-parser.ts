@@ -272,6 +272,7 @@ export class UsfmParser {
         }
         verseRef.chapter = '1';
         verseRef.verse = '0';
+        this.state.hasScriptureRef = true;
         this.state.verseOffset = 0;
 
         // Book start.
@@ -317,6 +318,7 @@ export class UsfmParser {
         const verseRef = this.state.verseRef;
         verseRef.chapter = token.data!;
         verseRef.verse = '0';
+        this.state.hasScriptureRef = true;
         this.state.chapterHasVerseZero = false;
         // Verse offset is not zeroed for chapter 1, as it is part of intro
         if (verseRef.chapterNum !== 1) {
@@ -354,6 +356,7 @@ export class UsfmParser {
         const verseRef = this.state.verseRef;
         const prevVerseNum = verseRef.verseNum;
         setVerse(verseRef, token.data!);
+        this.state.hasScriptureRef = true;
         if (verseRef.verseNum === 0) {
           // This token is \v 0
           this.state.chapterHasVerseZero = true;
@@ -508,10 +511,9 @@ export class UsfmParser {
             text = text.replace(/~/g, '\u00A0');
           }
 
-          // The text is a slice of the source only when whitespace is preserved and it is as long as the source range.
-          // Then each part below has its own range; otherwise every part gets the whole token range.
-          const verbatim =
-            this.tokensPreserveWhitespace && token.offset >= 0 && token.endOffset - token.offset === token.text!.length;
+          // Each piece gets its own range only when the tokenizer kept the token verbatim;
+          // otherwise every piece gets the whole token range.
+          const verbatim = token.isVerbatim;
           let partStart = 0;
 
           // Replace // with <optbreak/>
