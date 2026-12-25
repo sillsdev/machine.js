@@ -14,16 +14,54 @@ function writeSheet(contents: string | Uint8Array): string {
 
 describe('UsfmStylesheet', () => {
   const nonAsciiSheet = '\\Marker zown\n\\Name versión\n\\StyleType Character\n\\TextType Other\n';
+  const nonBmpName = 'versión \u{1F4D6}';
+  const nonBmpSheet = `\\Marker zown\n\\Name ${nonBmpName}\n\\StyleType Character\n\\TextType Other\n`;
+  const cp1252Sheet = Buffer.from(
+    '\\Marker zown\n\\Name versión \u0093ok\u0094 \u0080\n\\StyleType Character\n\\TextType Other\n',
+    'latin1',
+  );
+
+  function encodeUtf32(text: string, littleEndian: boolean): Uint8Array {
+    const codePoints: number[] = [];
+    for (const ch of text) {
+      codePoints.push(ch.codePointAt(0)!);
+    }
+    const bytes = new Uint8Array(4 + codePoints.length * 4);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, 0xfeff, littleEndian);
+    for (let i = 0; i < codePoints.length; i++) {
+      view.setUint32(4 + i * 4, codePoints[i], littleEndian);
+    }
+    return bytes;
+  }
 
   it.each([
-    ['cp1252', Buffer.from(nonAsciiSheet, 'latin1')],
-    ['UTF-8 with a byte order mark', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf8')],
-    ['UTF-16 little endian', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf16le')],
-    ['UTF-16 big endian', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf16le').swap16()],
-  ])('decodes a %s stylesheet', async (_, data) => {
+    ['cp1252', Buffer.from(nonAsciiSheet, 'latin1'), 'versión'],
+    ['cp1252-only bytes', cp1252Sheet, 'versión “ok” €'],
+    ['UTF-8 without a byte order mark', Buffer.from(nonAsciiSheet, 'utf8'), 'versión'],
+    ['UTF-8 with a byte order mark', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf8'), 'versión'],
+    ['UTF-16 little endian', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf16le'), 'versión'],
+    ['UTF-16 big endian', Buffer.from(`\ufeff${nonAsciiSheet}`, 'utf16le').swap16(), 'versión'],
+    ['UTF-32 little endian', encodeUtf32(nonBmpSheet, true), nonBmpName],
+    ['UTF-32 big endian', encodeUtf32(nonBmpSheet, false), nonBmpName],
+  ])('decodes a %s stylesheet', async (_, data, expectedName) => {
     const stylesheet = await createUsfmStylesheet(writeSheet(data));
 
-    expect(stylesheet.getTag('zown').name).toBe('versión');
+    expect(stylesheet.getTag('zown').name).toBe(expectedName);
+  });
+
+  it('replaces invalid UTF-32 code points and trailing truncated bytes with U+FFFD', async () => {
+    const prefix = encodeUtf32('\\Marker zown\n\\Name ', true);
+    const invalidUnits = new Uint8Array(10);
+    const view = new DataView(invalidUnits.buffer);
+    view.setUint32(0, 0xd800, true); // surrogate
+    view.setUint32(4, 0x110000, true); // above U+10FFFF
+    invalidUnits[8] = 0x41; // truncated 2-byte tail
+    invalidUnits[9] = 0x00;
+
+    const stylesheet = await createUsfmStylesheet(writeSheet(Buffer.concat([prefix, invalidUnits])));
+
+    expect(stylesheet.getTag('zown').name).toBe('\uFFFD\uFFFD\uFFFD');
   });
 
   it('reads values with several words from the bundled usfm.sty', async () => {

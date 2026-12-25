@@ -137,8 +137,14 @@ export class UsfmStylesheet {
   }
 }
 
-// A UTF-16 byte order mark is honored; other files are UTF-8, or cp1252 when they are not valid UTF-8.
+// A UTF-32 or UTF-16 byte order mark is honored; other files are UTF-8, or cp1252 when they are not valid UTF-8.
 function decodeStylesheet(data: Uint8Array): string {
+  if (data.length >= 4 && data[0] === 0xff && data[1] === 0xfe && data[2] === 0x00 && data[3] === 0x00) {
+    return decodeUtf32(data.subarray(4), true);
+  }
+  if (data.length >= 4 && data[0] === 0x00 && data[1] === 0x00 && data[2] === 0xfe && data[3] === 0xff) {
+    return decodeUtf32(data.subarray(4), false);
+  }
   if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data);
   if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
   try {
@@ -146,6 +152,24 @@ function decodeStylesheet(data: Uint8Array): string {
   } catch {
     return new TextDecoder('windows-1252').decode(data);
   }
+}
+
+function decodeUtf32(data: Uint8Array, littleEndian: boolean): string {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let result = '';
+  let offset = 0;
+  for (; offset + 4 <= data.byteLength; offset += 4) {
+    const codePoint = view.getUint32(offset, littleEndian);
+    if (codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff)) {
+      result += String.fromCodePoint(codePoint);
+    } else {
+      result += '\uFFFD';
+    }
+  }
+  if (offset < data.byteLength) {
+    result += '\uFFFD';
+  }
+  return result;
 }
 
 const JUSTIFICATION_MAPPINGS = new Map<string, UsfmJustification>([
