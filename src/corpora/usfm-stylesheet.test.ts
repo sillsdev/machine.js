@@ -64,6 +64,19 @@ describe('UsfmStylesheet', () => {
     expect(stylesheet.getTag('zown').name).toBe('\uFFFD\uFFFD\uFFFD');
   });
 
+  it('decodes all windows-1252 bytes 0x80..0x9F according to the WHATWG table', async () => {
+    const highBytes = Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i);
+    const data = Buffer.concat([
+      Buffer.from('\\Marker zown\n\\Name ', 'ascii'),
+      highBytes,
+      Buffer.from('\n\\StyleType Character\n\\TextType Other\n', 'ascii'),
+    ]);
+
+    const stylesheet = await createUsfmStylesheet(writeSheet(data));
+
+    expect(stylesheet.getTag('zown').name).toBe('€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ');
+  });
+
   it('reads values with several words from the bundled usfm.sty', async () => {
     const stylesheet = await createUsfmStylesheet();
 

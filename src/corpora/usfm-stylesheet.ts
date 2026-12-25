@@ -137,6 +137,14 @@ export class UsfmStylesheet {
   }
 }
 
+// WHATWG windows-1252 mapping for bytes 0x80..0x9F; other bytes map directly to U+0000..U+00FF.
+// Decoded directly because older Node 24 builds (e.g. 24.11.1) decode 0x80..0x9F as ISO-8859-1.
+const WINDOWS_1252_HIGH = [
+  0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008d,
+  0x017d, 0x008f, 0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a,
+  0x0153, 0x009d, 0x017e, 0x0178,
+];
+
 // A UTF-32 or UTF-16 byte order mark is honored; other files are UTF-8, or cp1252 when they are not valid UTF-8.
 function decodeStylesheet(data: Uint8Array): string {
   if (data.length >= 4 && data[0] === 0xff && data[1] === 0xfe && data[2] === 0x00 && data[3] === 0x00) {
@@ -150,8 +158,16 @@ function decodeStylesheet(data: Uint8Array): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(data);
   } catch {
-    return new TextDecoder('windows-1252').decode(data);
+    return decodeWindows1252(data);
   }
+}
+
+function decodeWindows1252(data: Uint8Array): string {
+  let result = '';
+  for (const byte of data) {
+    result += String.fromCharCode(byte >= 0x80 && byte <= 0x9f ? WINDOWS_1252_HIGH[byte - 0x80] : byte);
+  }
+  return result;
 }
 
 function decodeUtf32(data: Uint8Array, littleEndian: boolean): string {
