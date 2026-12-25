@@ -13,6 +13,14 @@ import {
 } from './usfm-tag';
 
 const DIRNAME = dirname(fileURLToPath(import.meta.url));
+// Stylesheet names that load an embedded sheet. The 3.1 names are aliases because the bundled
+// usfm.sty and usfm_sb.sty already hold the 3.1 markers.
+const BUNDLED_STYLESHEETS = new Map<string, string>([
+  ['usfm.sty', 'usfm.sty'],
+  ['usfm_sb.sty', 'usfm_sb.sty'],
+  ['usfm3_1.sty', 'usfm.sty'],
+  ['usfm_sb3_1.sty', 'usfm_sb.sty'],
+]);
 const CELL_RANGE_REGEX = /^(t[ch][cr]?[1-5])-([2-5])$/;
 
 export async function createUsfmStylesheet(
@@ -22,6 +30,10 @@ export async function createUsfmStylesheet(
   const stylesheet = new UsfmStylesheet();
   await stylesheet.loadFromFile(stylesheetFileName, alternateStylesheetFileName);
   return stylesheet;
+}
+
+export function isBundledStylesheetName(fileName: string): boolean {
+  return BUNDLED_STYLESHEETS.has(fileName);
 }
 
 export function isCellRange(marker: string): [boolean, string, number] {
@@ -74,9 +86,9 @@ export class UsfmStylesheet {
     try {
       await access(fileName);
     } catch {
-      const name = basename(fileName);
-      if (name === 'usfm.sty' || name === 'usfm_sb.sty') {
-        fileName = resolve(DIRNAME, name);
+      const bundled = BUNDLED_STYLESHEETS.get(basename(fileName));
+      if (bundled != null) {
+        fileName = resolve(DIRNAME, bundled);
       } else {
         throw new Error(`The stylesheet does not exist.`);
       }
@@ -87,9 +99,9 @@ export class UsfmStylesheet {
 
   private parseSync(fileName: string): void {
     if (!existsSync(fileName)) {
-      const name = basename(fileName);
-      if (name === 'usfm.sty' || name === 'usfm_sb.sty') {
-        fileName = resolve(DIRNAME, name);
+      const bundled = BUNDLED_STYLESHEETS.get(basename(fileName));
+      if (bundled != null) {
+        fileName = resolve(DIRNAME, bundled);
       } else {
         throw new Error(`The stylesheet does not exist.`);
       }
@@ -365,15 +377,15 @@ function parseTagEntry(tag: UsfmTag, entries: [string, string][], entryIndex: nu
         break;
       }
       case 'leftmargin': {
-        const leftMargin = parseInt(entryText);
-        if (!isNaN(leftMargin) && leftMargin >= 0) {
+        const leftMargin = parseFloat(entryText);
+        if (!isNaN(leftMargin)) {
           tag.leftMargin = leftMargin;
         }
         break;
       }
       case 'rightmargin': {
-        const rightMargin = parseInt(entryText);
-        if (!isNaN(rightMargin) && rightMargin >= 0) {
+        const rightMargin = parseFloat(entryText);
+        if (!isNaN(rightMargin)) {
           tag.rightMargin = rightMargin;
         }
         break;
@@ -381,7 +393,7 @@ function parseTagEntry(tag: UsfmTag, entries: [string, string][], entryIndex: nu
       case 'firstlineindent': {
         const firstLineIndent = parseFloat(entryText);
         if (!isNaN(firstLineIndent)) {
-          tag.firstLineIndent = Math.trunc(firstLineIndent * 1000);
+          tag.firstLineIndent = firstLineIndent;
         }
         break;
       }

@@ -5,7 +5,7 @@ import { XMLParser } from 'fast-xml-parser';
 
 import { getEncoding } from './corpora-utils';
 import { ParatextProjectSettings } from './paratext-project-settings';
-import { UsfmStylesheet } from './usfm-stylesheet';
+import { isBundledStylesheetName, UsfmStylesheet } from './usfm-stylesheet';
 
 export abstract class ParatextProjectSettingsParserBase {
   async parse(): Promise<ParatextProjectSettings> {
@@ -35,7 +35,7 @@ export abstract class ParatextProjectSettingsParserBase {
     const versificationType = (root.Versification as string | undefined) ?? '4';
     const versification = new ScrVers(parseInt(versificationType));
     let stylesheetFileName = (root.StyleSheet as string | undefined) ?? 'usfm.sty';
-    if (!(await this.exists(stylesheetFileName)) && stylesheetFileName !== 'usfm_sb.sty') {
+    if (!(await this.exists(stylesheetFileName)) && !isBundledStylesheetName(stylesheetFileName)) {
       stylesheetFileName = 'usfm.sty';
     }
     const stylesheet = await this.createStylesheet(stylesheetFileName);
