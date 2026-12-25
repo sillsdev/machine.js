@@ -29,10 +29,28 @@ export class UsfmParserState {
   public verseRef: VerseRef;
   public verseOffset = 0;
   public lineNumber = 1;
+  /**
+   * While the parser calls text or optBreak, the index in the tokenized string where the source of the text starts, or
+   * -1 outside those calls or when unknown. With whitespace preserved the text has the same length as the range and
+   * equals it character for character, except that ~ reads as a no-break space and except for the cases listed at
+   * UsfmToken.offset (the legacy figure caption and the unclosed milestone). When a token is not verbatim (such as an
+   * unclosed milestone with a space added, a converted legacy figure caption, edited token text, or whitespace
+   * changed when whitespace is not preserved) and contains `//`, every piece handed to text and optBreak, including
+   * the optBreak, gets the range of the whole token. A caller that needs the exact source should check that the slice
+   * equals the text. Without whitespace preserved the range still covers the source of the text, but the text may be
+   * changed. Indices count UTF-16 code units.
+   */
+  public textOffset = -1;
+  /** The index just after the source of the text while the parser calls text or optBreak, -1 otherwise. */
+  public textEndOffset = -1;
   public columnNumber = 0;
   public index = -1;
   public specialToken = false;
   public specialTokenCount = 0;
+  /** True if the current chapter has a verse 0, written as \v 0. */
+  public chapterHasVerseZero = false;
+  /** True once a book, chapter, or verse marker has been processed. */
+  public hasScriptureRef = false;
 
   private readonly _stack: UsfmParserElement[] = [];
 
@@ -101,6 +119,12 @@ export class UsfmParserState {
   }
 
   get isVerseText(): boolean {
+    // Anything before verse 1 is not verse text, unless the USFM specified verse 0. Before any book, chapter, or
+    // verse marker there is no verse 0 (the C# reader starts at verse -1), so a fragment such as `\p x` is verse text.
+    if (this.hasScriptureRef && this.verseRef.verseNum === 0 && !this.chapterHasVerseZero) {
+      return false;
+    }
+
     // Sidebars and notes are not verse text
     if (any(this._stack, (elem) => elem.type === UsfmElementType.Sidebar || elem.type === UsfmElementType.Note)) {
       return false;

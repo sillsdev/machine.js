@@ -1,4 +1,4 @@
-import { Canon, ScrVers } from '@sillsdev/scripture';
+import { Canon, ScrVers, VerseRef } from '@sillsdev/scripture';
 
 import { all, any } from '../iterable-utils';
 import { UsfmParserHandler } from './usfm-parser-handler';
@@ -9,6 +9,7 @@ import { UsfmToken, UsfmTokenType } from './usfm-token';
 import { UsfmTokenizer } from './usfm-tokenizer';
 
 const OPT_BREAK_SPLITTER = /(\/\/)/;
+const DECIMAL_DIGIT = /^\p{Nd}$/u;
 
 export async function parseUsfm(
   usfm: string,
@@ -16,12 +17,60 @@ export async function parseUsfm(
   stylesheet: string | UsfmStylesheet = 'usfm.sty',
   versification?: ScrVers,
   preserveWhitespace = false,
+  allowInvisibleChars = false,
 ): Promise<void> {
   if (typeof stylesheet === 'string') {
     stylesheet = await createUsfmStylesheet(stylesheet);
   }
-  const parser = new UsfmParser(usfm, handler, stylesheet, versification, preserveWhitespace);
+  const parser = new UsfmParser(usfm, handler, stylesheet, versification, preserveWhitespace, allowInvisibleChars);
   parser.processTokens();
+}
+
+/**
+ * Sets the verse like VerseRef.verse does, and also reads the number from digits of any script, such as the Devanagari
+ * verse number १. The verse string stays as written.
+ */
+function setVerse(verseRef: VerseRef, verse: string): void {
+  verseRef.verse = verse;
+  if (verseRef.verseNum !== -1) {
+    return;
+  }
+  const verseNum = leadingVerseNumber(verse);
+  if (verseNum !== -1) {
+    verseRef.verseNum = verseNum;
+  }
+}
+
+// The value of the number the text starts with, or -1 if it does not start with a decimal digit or is over 999.
+function leadingVerseNumber(text: string): number {
+  let value = 0;
+  let any = false;
+  for (const ch of text) {
+    const digit = decimalDigitValue(ch);
+    if (digit === -1) {
+      break;
+    }
+    any = true;
+    value = value * 10 + digit;
+    if (value > 999) {
+      return -1;
+    }
+  }
+  return any ? value : -1;
+}
+
+// 0 to 9 for a character in the Unicode category Nd, otherwise -1. Each run of decimal digits is made of blocks of ten
+// that start at the zero.
+function decimalDigitValue(ch: string): number {
+  if (!DECIMAL_DIGIT.test(ch)) {
+    return -1;
+  }
+  const codePoint = ch.codePointAt(0)!;
+  let zero = codePoint;
+  while (zero > 0 && DECIMAL_DIGIT.test(String.fromCodePoint(zero - 1))) {
+    zero--;
+  }
+  return (codePoint - zero) % 10;
 }
 
 export class UsfmParser {
@@ -35,6 +84,8 @@ export class UsfmParser {
     stylesheet: string | UsfmStylesheet = 'usfm.sty',
     versification?: ScrVers,
     public readonly tokensPreserveWhitespace = false,
+    /** True if ~ is text like any other character, instead of a no-break space. */
+    public readonly allowInvisibleChars = false,
   ) {
     if (typeof stylesheet === 'string') {
       this.stylesheet = new UsfmStylesheet(stylesheet);
@@ -209,7 +260,10 @@ export class UsfmParser {
         this.state.push(new UsfmParserElement(UsfmElementType.Book, token.marker));
 
         // Code is always upper case
-        const code = token.data!.toUpperCase();
+        let code = token.data!.toUpperCase();
+        if (code.length > 3) {
+          code = code.substring(0, 3);
+        }
 
         // Update verse ref. Leave book alone if not empty to prevent parsing errors on books with bad id lines.
         const verseRef = this.state.verseRef;
@@ -217,7 +271,8 @@ export class UsfmParser {
           verseRef.book = code;
         }
         verseRef.chapter = '1';
-        verseRef.verseNum = 0;
+        verseRef.verse = '0';
+        this.state.hasScriptureRef = true;
         this.state.verseOffset = 0;
 
         // Book start.
@@ -262,7 +317,9 @@ export class UsfmParser {
 
         const verseRef = this.state.verseRef;
         verseRef.chapter = token.data!;
-        verseRef.verseNum = 0;
+        verseRef.verse = '0';
+        this.state.hasScriptureRef = true;
+        this.state.chapterHasVerseZero = false;
         // Verse offset is not zeroed for chapter 1, as it is part of intro
         if (verseRef.chapterNum !== 1) {
           this.state.verseOffset = 0;
@@ -297,7 +354,17 @@ export class UsfmParser {
         }
 
         const verseRef = this.state.verseRef;
-        verseRef.verse = token.data!;
+        const prevVerseNum = verseRef.verseNum;
+        setVerse(verseRef, token.data!);
+        this.state.hasScriptureRef = true;
+        if (verseRef.verseNum === 0) {
+          // This token is \v 0
+          this.state.chapterHasVerseZero = true;
+        } else if (verseRef.verseNum === -1 && prevVerseNum >= 0) {
+          // Ignore a verse number that is missing or invalid, so the text stays in the verse before it. The verse
+          // number is set again as text because the verse string would otherwise keep the invalid number.
+          verseRef.verse = prevVerseNum.toString();
+        }
         this.state.verseOffset = 0;
 
         this.handler?.verse(this.state, token.data!, token.marker!, altVerse, pubVerse);
@@ -328,9 +395,9 @@ export class UsfmParser {
             const categoryValueToken = this.state.tokens[this.state.index + 2];
             const categoryEndToken = this.state.tokens[this.state.index + 3];
             if (
-              categoryToken.marker === 'esbc' &&
+              categoryToken.marker === 'cat' &&
               categoryValueToken.text != null &&
-              categoryEndToken.marker === 'esbc*'
+              categoryEndToken.marker === 'cat*'
             ) {
               category = categoryValueToken.text.trim();
               this.state.specialTokenCount += 3;
@@ -439,17 +506,31 @@ export class UsfmParser {
         }
 
         if (this.handler != null) {
-          // Replace ~ with nbsp
-          text = text.replace('~', '\u00A0');
+          // Replace ~ with nbsp, if the project does not allow invisible characters
+          if (!this.allowInvisibleChars) {
+            text = text.replace(/~/g, '\u00A0');
+          }
+
+          // Each piece gets its own range only when the tokenizer kept the token verbatim;
+          // otherwise every piece gets the whole token range.
+          const verbatim = token.isVerbatim;
+          let partStart = 0;
 
           // Replace // with <optbreak/>
-          for (const part of text.split(OPT_BREAK_SPLITTER)) {
-            if (part === '//') {
-              this.handler.optBreak(this.state);
-            } else {
-              this.handler.text(this.state, part);
+          try {
+            for (const part of text.split(OPT_BREAK_SPLITTER)) {
+              this.state.textOffset = verbatim ? token.offset + partStart : token.offset;
+              this.state.textEndOffset = verbatim ? this.state.textOffset + part.length : token.endOffset;
+              partStart += part.length;
+              if (part === '//') {
+                this.handler.optBreak(this.state);
+              } else {
+                this.handler.text(this.state, part);
+              }
             }
-            this.state.columnNumber += part.length;
+          } finally {
+            this.state.textOffset = -1;
+            this.state.textEndOffset = -1;
           }
         }
         break;

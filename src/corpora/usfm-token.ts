@@ -19,18 +19,50 @@ const ATTRIBUTE_REGEX = /([-\w]+)\s*=\s*"(.+?)"\s*/g;
 const ATTRIBUTES_REGEX = new RegExp('(?<full>(' + ATTRIBUTE_REGEX.source + ')+)|(?<default>[^\\=|]*)');
 
 export class UsfmToken {
+  /**
+   * The index in the tokenized string where the source of this token starts, or -1 if unknown. Indices count UTF-16
+   * code units. A marker token covers the marker and the data and white space the tokenizer reads with it; a
+   * milestone covers its attributes and closing `\*`. A token the tokenizer adds that has no source of its own has
+   * offset equal to endOffset. With whitespace preserved the tokens tile the source and the text of a token equals
+   * the slice it covers, except that ~ reads as a no-break space, and except for three cases: the legacy figure
+   * `\fig caption|src|size|loc|copy|text|ref\fig*`, whose parts are re-ordered into attributes; a milestone that is
+   * never closed with `\*`, which is read as text with a space added after its marker; and the text between a
+   * milestone's marker and its `|`, which leaves the `|` and what follows it in no token. A caller that needs the
+   * exact source should check that the slice equals the text.
+   */
+  offset = -1;
+  /** The index just after the source of this token, or -1 if unknown. */
+  endOffset = -1;
+  /** True when `text` matches the exact source slice `[offset, endOffset)` at tokenization time. */
+  isVerbatim = false;
+
+  private _text?: string;
   private _attributes?: UsfmAttribute[];
   private _defaultAttributeName?: string;
 
   constructor(
     public readonly type: UsfmTokenType,
     public readonly marker?: string,
-    public text?: string,
+    text?: string,
     public readonly endMarker?: string,
     public readonly data?: string,
     public readonly lineNumber = -1,
     public readonly columnNumber = -1,
-  ) {}
+  ) {
+    this._text = text;
+  }
+
+  /** Changing the text makes the parser give every piece of it the range of the whole token. */
+  get text(): string | undefined {
+    return this._text;
+  }
+
+  set text(value: string | undefined) {
+    if (value !== this._text) {
+      this.isVerbatim = false;
+    }
+    this._text = value;
+  }
 
   get attributes(): readonly UsfmAttribute[] | undefined {
     return this._attributes;
@@ -85,7 +117,7 @@ export class UsfmToken {
         this.appendAttribute(attributeList, 'copy', parts[3]);
         let whitespace = '';
         if (preserveWhitespace) {
-          whitespace = text.substring(0, text.trimStart().length);
+          whitespace = text.substring(0, text.length - text.trimStart().length);
         }
         text = whitespace + parts[4];
         this.appendAttribute(attributeList, 'ref', parts[5]);
@@ -116,10 +148,10 @@ export class UsfmToken {
 
     this._defaultAttributeName = defaultAttributeName;
     this._attributes = [];
-    let i = 0;
     for (const attrMatch of full.matchAll(ATTRIBUTE_REGEX)) {
-      this._attributes.push(new UsfmAttribute(attrMatch[1], attrMatch[2], i));
-      i++;
+      // The offset is the position of the value in the attribute text
+      const offset = match.index + attrMatch.index + attrMatch[0].indexOf('"') + 1;
+      this._attributes.push(new UsfmAttribute(attrMatch[1], attrMatch[2], offset));
     }
     return text;
   }

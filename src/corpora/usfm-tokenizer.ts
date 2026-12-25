@@ -1,4 +1,4 @@
-import { last } from '../iterable-utils';
+import { lastOrUndefined } from '../iterable-utils';
 import { UsfmStylesheet } from './usfm-stylesheet';
 import { UsfmStyleType, UsfmTextProperties } from './usfm-tag';
 import { UsfmToken, UsfmTokenType } from './usfm-token';
@@ -38,15 +38,25 @@ export class UsfmTokenizer {
     let index = 0; // Current position
     let lineNum = startLineNumber; // Current line number
     let previousIndex = 0;
+    let lastNewlineIndex = -1; // Index of the last '\n' before previousIndex, or -1
     while (index < usfm.length) {
       let nextMarkerIndex = index < usfm.length - 1 ? usfm.indexOf('\\', index + 1) : -1;
       if (nextMarkerIndex === -1) {
         nextMarkerIndex = usfm.length;
       }
 
-      lineNum += countNewlines(usfm.substring(previousIndex, index));
+      const tokenStart = index;
+      const tokenCountBefore = tokens.length;
 
-      let colNum = index - usfm.lastIndexOf('\n', index);
+      for (let i = previousIndex; i < index; i++) {
+        if (usfm.charCodeAt(i) === 10) {
+          lineNum++;
+          lastNewlineIndex = i;
+        }
+      }
+
+      // Same as index - usfm.lastIndexOf('\n', index), without rescanning from index on every token
+      let colNum = index - (usfm.charCodeAt(index) === 10 ? index : lastNewlineIndex);
       if (lineNum === startLineNumber) {
         colNum += startColumnNumber - 1;
       }
@@ -62,6 +72,7 @@ export class UsfmTokenizer {
           text = text.replace(/(\r?\n)+/g, ' ');
         }
 
+        const textBeforeAttributes = text;
         const [attributeToken, attrText] = this.handleAttributes(
           usfm,
           preserveWhitespace === UsfmPreserveWhitespaceMode.All,
@@ -72,12 +83,20 @@ export class UsfmTokenizer {
           colNum,
         );
         text = attrText;
+        // handleAttributes changes the text only when it takes the attributes that follow a '|'
+        const textEnd = text === textBeforeAttributes ? nextMarkerIndex : usfm.indexOf('|', index);
 
         if (text.length > 0) {
-          tokens.push(new UsfmToken(UsfmTokenType.Text, undefined, text, undefined, undefined, lineNum, colNum));
+          const textToken = new UsfmToken(UsfmTokenType.Text, undefined, text, undefined, undefined, lineNum, colNum);
+          textToken.offset = index;
+          textToken.endOffset = textEnd;
+          textToken.isVerbatim = index >= 0 && textEnd - index === text.length && usfm.slice(index, textEnd) === text;
+          tokens.push(textToken);
         }
 
         if (attributeToken != null) {
+          attributeToken.offset = textEnd;
+          attributeToken.endOffset = nextMarkerIndex;
           tokens.push(attributeToken);
         }
 
@@ -118,15 +137,13 @@ export class UsfmTokenizer {
         index++;
       }
 
-      const marker = usfm.substring(markerStart, index).trimEnd();
+      // String.trimEnd also strips U+FEFF (byte order mark); the other readers do not.
+      const marker = usfm.substring(markerStart, index).replace(/[^\S\uFEFF]+$/, '');
       // Milestone stop/end markers are ended with \*, so marker will just be * and can be skipped
       if (marker === '*') {
         // make sure that previous token was a milestone - have to skip space only tokens that may have been
         // added when preserve_whitespace is true.
-        let prevToken: UsfmToken | undefined = undefined;
-        if (tokens.length > 0) {
-          prevToken = last(tokens, (t) => t.type !== UsfmTokenType.Text || t.text?.trim() !== '');
-        }
+        const prevToken = lastOrUndefined(tokens, (t) => t.type !== UsfmTokenType.Text || t.text?.trim() !== '');
         if (
           prevToken != null &&
           (prevToken.type === UsfmTokenType.Milestone || prevToken.type === UsfmTokenType.MilestoneEnd)
@@ -135,6 +152,8 @@ export class UsfmTokenizer {
           if (tokens[tokens.length - 1].type === UsfmTokenType.Text) {
             tokens.pop();
           }
+          // The milestone covers its attributes and the closing \*
+          prevToken.endOffset = index;
           continue;
         }
       }
@@ -222,7 +241,7 @@ export class UsfmTokenizer {
           // typing of milestones easiest since the partially typed milestone more be reformatted to have a normal
           // ending even if it hasn't been typed yet.
           if (!milestoneEnded(usfm, index)) {
-            let endOfText = index < usfm.length - 1 ? usfm.indexOf('\\', index) : -1;
+            let endOfText = index < usfm.length ? usfm.indexOf('\\', index) : -1;
             if (endOfText === -1) {
               endOfText = usfm.length;
             }
@@ -231,17 +250,19 @@ export class UsfmTokenizer {
             if (milestoneText.length > 0 && !milestoneText.startsWith(' ') && !milestoneText.startsWith('|')) {
               milestoneText = ' ' + milestoneText;
             }
-            tokens.push(
-              new UsfmToken(
-                UsfmTokenType.Text,
-                undefined,
-                '\\' + marker + milestoneText,
-                undefined,
-                undefined,
-                lineNum,
-                colNum,
-              ),
+            const text = '\\' + marker + milestoneText;
+            const milestoneToken = new UsfmToken(
+              UsfmTokenType.Text,
+              undefined,
+              text,
+              undefined,
+              undefined,
+              lineNum,
+              colNum,
             );
+            milestoneToken.isVerbatim =
+              tokenStart >= 0 && endOfText - tokenStart === text.length && usfm.slice(tokenStart, endOfText) === text;
+            tokens.push(milestoneToken);
             index = endOfText;
           } else if (tag.styleType === UsfmStyleType.Milestone) {
             tokens.push(
@@ -253,6 +274,12 @@ export class UsfmTokenizer {
             );
           }
           break;
+      }
+
+      // Everything this marker added covers the marker and what it read with it
+      for (let i = tokenCountBefore; i < tokens.length; i++) {
+        tokens[i].offset = tokenStart;
+        tokens[i].endOffset = index;
       }
     }
 
@@ -289,11 +316,11 @@ export class UsfmTokenizer {
               colNum = usfm.length + 1 - Math.max(usfm.lastIndexOf('\n', index), 0);
             }
 
-            tokens.splice(
-              i,
-              0,
-              new UsfmToken(UsfmTokenType.Text, undefined, ' ', undefined, undefined, lineNum, colNum),
-            );
+            // No source of its own: an empty range where the next token starts
+            const spaceToken = new UsfmToken(UsfmTokenType.Text, undefined, ' ', undefined, undefined, lineNum, colNum);
+            spaceToken.offset = tokens[i].offset;
+            spaceToken.endOffset = tokens[i].offset;
+            tokens.splice(i, 0, spaceToken);
             i++;
           }
         }
@@ -472,10 +499,6 @@ export class UsfmTokenizer {
 
 const ZERO_WIDTH_SPACE = '\u200B';
 
-function countNewlines(text: string): number {
-  return text.split('\n').length - 1;
-}
-
 function getNextWord(usfm: string, index: number, preserveWhitespace: boolean): [number, string] {
   // Skip over leading spaces
   while (index < usfm.length && isNonsemanticWhitespace(usfm[index])) {
@@ -500,8 +523,9 @@ function getNextWord(usfm: string, index: number, preserveWhitespace: boolean): 
 }
 
 function isNonsemanticWhitespace(c: string): boolean {
-  // Checks if is whitespace, but not U+3000 (IDEOGRAPHIC SPACE).
-  return (c !== '\u3000' && c.trim() === '') || c === ZERO_WIDTH_SPACE;
+  // Checks if is whitespace, but not U+3000 (IDEOGRAPHIC SPACE). String.trim also treats U+FEFF (byte order mark) as
+  // white space; the other readers do not.
+  return (c !== '\u3000' && c !== '\uFEFF' && c.trim() === '') || c === ZERO_WIDTH_SPACE;
 }
 
 function regularizeSpaces(str: string): string {
@@ -539,6 +563,7 @@ function findMatchingStartMarker(usfm: string, tokens: UsfmToken[], nextMarkerIn
 
   if (
     expectedStartMarker === '' &&
+    tokens.length > 0 &&
     (tokens[tokens.length - 1].type === UsfmTokenType.Milestone ||
       tokens[tokens.length - 1].type === UsfmTokenType.MilestoneEnd)
   ) {
